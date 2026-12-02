@@ -435,11 +435,11 @@ function FullMapContent() {
     const schedulePoll = (delayMs?: number) => {
       if (!isActive) return;
       if (pollTimer) clearTimeout(pollTimer);
-      const hidden = typeof document !== 'undefined' && document.hidden;
+      if (typeof document !== 'undefined' && document.hidden) return;
       pollTimer = setTimeout(async () => {
         await loadSettings(false);
         schedulePoll();
-      }, delayMs ?? (hidden ? 45000 : 15000));
+      }, delayMs ?? 20000);
     };
 
     const handleVisibility = () => {

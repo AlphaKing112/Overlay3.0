@@ -1,4 +1,5 @@
-import { NextResponse } from 'next/server';
+import { createHash } from 'crypto';
+import { NextRequest, NextResponse } from 'next/server';
 import { kv } from '@vercel/kv';
 import { logKVUsage } from '@/lib/api-auth';
 import { validateEnvironment } from '@/lib/env-validator';
@@ -6,9 +7,9 @@ import { OverlayLogger } from '@/lib/logger';
 import { DEFAULT_OVERLAY_SETTINGS } from '@/types/settings';
 
 export const dynamic = 'force-dynamic';
-export const revalidate = 1;
+export const revalidate = 4;
 
-async function handleGET() {
+async function handleGET(request: NextRequest) {
   let settings: any = null;
   const now = Date.now();
   
@@ -44,16 +45,26 @@ async function handleGET() {
     ...(settings || {})
   };
 
-  return NextResponse.json(combinedSettings, {
-    headers: {
-      'Cache-Control': 'public, max-age=0, s-maxage=1',
-      'CDN-Cache-Control': 'public, max-age=0, s-maxage=1',
-      'Vercel-CDN-Cache-Control': 'public, max-age=0, s-maxage=1',
-    }
-  });
+  const bodyJson = JSON.stringify(combinedSettings);
+  const etag = `"s-${createHash('sha1').update(bodyJson).digest('hex').slice(0, 16)}"`;
+  const headers = {
+    'Cache-Control': 'public, max-age=0, must-revalidate, s-maxage=4',
+    'CDN-Cache-Control': 'public, max-age=0, must-revalidate, s-maxage=4',
+    'Vercel-CDN-Cache-Control': 'public, max-age=0, must-revalidate, s-maxage=4',
+    'ETag': etag,
+    'Content-Type': 'application/json',
+  };
+
+  // Skip serializing/transferring ~15 KB body when client already has this exact revision
+  const ifNoneMatch = request.headers.get('if-none-match');
+  if (ifNoneMatch && (ifNoneMatch === etag || ifNoneMatch === `W/${etag}` || ifNoneMatch.includes(etag))) {
+    return new NextResponse(null, { status: 304, headers });
+  }
+
+  return new NextResponse(bodyJson, { status: 200, headers });
 }
 
-export async function GET(): Promise<NextResponse> {
+export async function GET(request: NextRequest): Promise<NextResponse> {
   // Validate environment (only KV storage is required)
   const envValidation = validateEnvironment();
   if (!envValidation.isValid) {
@@ -63,5 +74,5 @@ export async function GET(): Promise<NextResponse> {
   
   // Allow unauthenticated access for overlay (public access)
   // Authentication is only required for admin panel access
-  return handleGET();
+  return handleGET(request);
 } 

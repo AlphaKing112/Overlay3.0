@@ -1024,24 +1024,41 @@ function LowBitrateContent() {
 
   useEffect(() => {
     let isCancelled = false;
-    let sceneTimer: NodeJS.Timeout;
+    let sceneTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const scheduleScenePoll = (delayMs: number) => {
+      if (isCancelled) return;
+      if (sceneTimer) clearTimeout(sceneTimer);
+      if (typeof document !== 'undefined' && document.hidden) return;
+      sceneTimer = setTimeout(runSceneRefresh, delayMs);
+    };
 
     const runSceneRefresh = async () => {
-      // Skip cloud /api/obs-switch-scene polling when connected directly to local OBS WS
-      if (!localObsRef.current) {
+      // Skip /api/obs-switch-scene when connected locally OR when cloud telemetry is already online
+      if (!localObsRef.current && !telemetryRef.current?.online) {
         await refreshObsScenes();
       }
       if (isCancelled) return;
-      const delay = localObsRef.current
-        ? 30000
-        : (typeof document !== 'undefined' && document.hidden ? 45000 : 15000);
-      sceneTimer = setTimeout(runSceneRefresh, delay);
+      const delay = localObsRef.current || telemetryRef.current?.online ? 60000 : 45000;
+      scheduleScenePoll(delay);
     };
+
+    const handleVisibility = () => {
+      if (typeof document !== 'undefined' && !document.hidden && !localObsRef.current && !telemetryRef.current?.online) {
+        scheduleScenePoll(400);
+      }
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibility);
+    }
 
     runSceneRefresh();
     return () => {
       isCancelled = true;
-      clearTimeout(sceneTimer);
+      if (sceneTimer) clearTimeout(sceneTimer);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibility);
+      }
     };
   }, [refreshObsScenes]);
 
@@ -1053,8 +1070,19 @@ function LowBitrateContent() {
         const data = await res.json();
         const nextStreaming = localStreaming !== null ? localStreaming : Boolean(data.streaming);
         const nextRecording = localRecording !== null ? localRecording : Boolean(data.recording);
+        if (!localObsRef.current) {
+          const nextOnline = Boolean(data.online);
+          setObsConnected(prev => prev === nextOnline ? prev : nextOnline);
+        }
+        const nextUptime = data.uptimeTimecode || telemetryRef.current?.uptimeTimecode || '00:00:00';
+        const nextTelemetryObj: ObsTelemetryStats = {
+          ...data,
+          streaming: nextStreaming,
+          recording: nextRecording,
+          uptimeTimecode: nextUptime
+        };
+        telemetryRef.current = nextTelemetryObj;
         setTelemetry(prev => {
-          const nextUptime = data.uptimeTimecode || prev?.uptimeTimecode || '00:00:00';
           if (
             prev &&
             prev.online === data.online &&
@@ -1070,12 +1098,7 @@ function LowBitrateContent() {
           ) {
             return prev;
           }
-          return {
-            ...data,
-            streaming: nextStreaming,
-            recording: nextRecording,
-            uptimeTimecode: nextUptime
-          };
+          return nextTelemetryObj;
         });
         if (data.scenes && Array.isArray(data.scenes) && data.scenes.length > 0) {
           updateAvailableScenes(data.scenes);
@@ -1105,24 +1128,40 @@ function LowBitrateContent() {
 
   useEffect(() => {
     let isCancelled = false;
-    let telTimer: NodeJS.Timeout;
+    let telTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const scheduleTelemetryPoll = (delayMs?: number) => {
+      if (isCancelled) return;
+      if (telTimer) clearTimeout(telTimer);
+      if (typeof document !== 'undefined' && document.hidden) return;
+      const defaultDelay = localObsRef.current ? 30000 : 12000;
+      telTimer = setTimeout(runTelemetryPoll, delayMs ?? defaultDelay);
+    };
 
     const runTelemetryPoll = async () => {
       // If local OBS is connected, live WS events & 1.5s local poller keep UI instant without hitting Vercel
       if (!localObsRef.current) {
         await fetchTelemetry();
       }
-      if (isCancelled) return;
-      const delay = localObsRef.current
-        ? 30000
-        : (typeof document !== 'undefined' && document.hidden ? 20000 : 5000);
-      telTimer = setTimeout(runTelemetryPoll, delay);
+      scheduleTelemetryPoll();
     };
+
+    const handleVisibility = () => {
+      if (typeof document !== 'undefined' && !document.hidden) {
+        scheduleTelemetryPoll(250);
+      }
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibility);
+    }
 
     runTelemetryPoll();
     return () => {
       isCancelled = true;
-      clearTimeout(telTimer);
+      if (telTimer) clearTimeout(telTimer);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibility);
+      }
     };
   }, [fetchTelemetry]);
 
@@ -1198,9 +1237,19 @@ function LowBitrateContent() {
   };
 
   // 3b. Load scene sources / scene items for active scene
+  const lastLoadedSourcesRef = useRef<{ scene: string; at: number }>({ scene: '', at: 0 });
   const loadSceneSources = useCallback(async (targetScene?: string) => {
     const sceneToLoad = targetScene || currentSceneRef.current || telemetryRef.current?.currentScene;
     if (!sceneToLoad) return;
+
+    const now = Date.now();
+    const normScene = sceneToLoad.trim().toLowerCase();
+    // Skip duplicate back-to-back calls (e.g. optimistic switchScene + currentScene effect)
+    if (!localObsRef.current && lastLoadedSourcesRef.current.scene === normScene && now - lastLoadedSourcesRef.current.at < 1500) {
+      return;
+    }
+    lastLoadedSourcesRef.current = { scene: normScene, at: now };
+
     setIsLoadingSources(true);
     try {
       // 1. Direct local OBS WebSocket call if available (< 2ms)
@@ -1219,7 +1268,16 @@ function LowBitrateContent() {
         }
       }
 
-      // 2. Fallback via /api/obs-sources (queries cloud KV on mobile devices)
+      // On remote mobile devices, reuse fresh telemetry sources instead of hitting /api/obs-sources (which reads the same KV key)
+      const tel = telemetryRef.current;
+      if (tel && Array.isArray(tel.currentSceneSources) && tel.currentSceneSources.length > 0) {
+        if ((tel.currentScene || '').trim().toLowerCase() === normScene) {
+          setSceneSources(tel.currentSceneSources);
+        }
+        return;
+      }
+
+      // 2. Fallback via /api/obs-sources only when telemetry isn't loaded yet
       const res = await fetch(`/api/obs-sources?sceneName=${encodeURIComponent(sceneToLoad)}`);
       if (res.ok) {
         const data = await res.json();
@@ -1570,15 +1628,14 @@ function LowBitrateContent() {
       }
     }
 
-    // 3. Cloud synchronization & Browser Source relay (non-blocking in background)
-    saveSettingsUpdates({ obsSceneSwitchSignal: { sceneName, timestamp: now } }, { silent: true }).catch(() => {});
-
-    // If already executed directly via local OBS WS, do NOT re-trigger cloud switch API!
+    // If already executed directly via local OBS WS, skip cloud KV writes (OBS WS events update telemetry)
     if (directSuccess) {
       return true;
     }
 
-    // Fallback if local OBS WebSocket wasn't connected in this browser tab: await cloud API relay
+    // Fallback if local OBS WebSocket wasn't connected in this browser tab: single cloud relay call
+    // (POST /api/obs-switch-scene already updates overlay_settings.obsSceneSwitchSignal + broadcasts)
+    setSettings(prev => ({ ...prev, obsSceneSwitchSignal: { sceneName, timestamp: now } }));
     try {
       const res = await fetch('/api/obs-switch-scene', {
         method: 'POST',
@@ -1597,6 +1654,8 @@ function LowBitrateContent() {
         const successLog = `Program Scene is now: "${sceneName}"`;
         setLastSwitchLog(`[${new Date().toLocaleTimeString()}] ✅ ${successLog}`);
         showToast(successLog, 'success');
+        // Refresh telemetry once after overlay processes the scene signal so updated sources appear promptly
+        setTimeout(() => { fetchTelemetry(); }, 4500);
         return true;
       } else {
         const failLog = `Failed: ${data.error || 'Could not switch scene'}`;

@@ -3376,7 +3376,7 @@ function OverlayPage() {
 
     const pollSettings = async () => {
       try {
-        // Relies on Edge CDN cache (s-maxage=8, stale-while-revalidate=4) instead of holding SSE streams open
+        // Relies on Edge CDN cache (s-maxage=4) + ETag 304 instead of holding SSE streams open
         const res = await fetch('/api/get-settings');
         if (res.ok) {
           const data = await res.json();
@@ -3433,8 +3433,8 @@ function OverlayPage() {
       } catch {}
     }
 
-    // Fast 2.5s HTTP polling (direct CDN route without middleware overhead)
-    const stopSettingsPolling = createUnthrottledInterval(pollSettings, 2500);
+    // 3.5s HTTP polling aligned with 4s CDN s-maxage + ETag 304 (same-browser edits use 0ms BroadcastChannel)
+    const stopSettingsPolling = createUnthrottledInterval(pollSettings, 3500);
 
     // Cleanup on unmount
     return () => {
@@ -4024,7 +4024,9 @@ function OverlayPage() {
           Math.abs((lastReportedState.cpuUsage || 0) - cpuUsagePercent) > 15.0;
 
         const heartbeatInterval = Math.max(30000, (seSettingsRef.current?.obsTelemetryInterval || 45) * 1000);
-        const shouldPost = lastPostTimestamp === 0 || hasCriticalChange || (now - lastPostTimestamp >= heartbeatInterval);
+        // Stretch standby telemetry heartbeats (~150s vs 45s live) to save serverless calls when idle
+        const effectiveHeartbeat = isStreaming ? heartbeatInterval : Math.max(150000, heartbeatInterval * 3);
+        const shouldPost = lastPostTimestamp === 0 || hasCriticalChange || (now - lastPostTimestamp >= effectiveHeartbeat);
 
         if (shouldPost) {
           lastPostTimestamp = now;

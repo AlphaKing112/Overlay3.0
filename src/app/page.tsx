@@ -133,8 +133,21 @@ export default function AdminPage() {
     }
 
     let isActive = true;
-    let timer: NodeJS.Timeout;
+    let timer: ReturnType<typeof setTimeout> | null = null;
     let wasStreaming = false;
+    let lastCloudPostAt = 0;
+    let lastCloudState: { streaming: boolean; recording: boolean; scene: string; droppedFrames: number } | null = null;
+
+    const scheduleNext = (delayMs?: number) => {
+      if (!isActive) return;
+      if (timer) clearTimeout(timer);
+      if (typeof document !== 'undefined' && document.hidden) return;
+      const configuredInterval = (settings.obsTelemetryInterval || 45) * 1000;
+      const defaultMs = obsRef.current && obsStatus === 'connected'
+        ? Math.min(10000, configuredInterval)
+        : configuredInterval;
+      timer = setTimeout(fetchTelemetry, delayMs ?? defaultMs);
+    };
 
     const fetchTelemetry = async () => {
       if (!isActive) return;
@@ -192,18 +205,28 @@ export default function AdminPage() {
             setObsTelemetry(localData);
           }
 
-          // Push to cloud so mobile admin and remote viewers stay in sync
-          fetch('/api/obs-telemetry', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(localData)
-          }).catch(() => {});
+          // Only push cloud telemetry on state transitions or heartbeat (avoids blind 10s POSTs)
+          const postNow = Date.now();
+          const configuredHeartbeat = Math.max(45000, (settings.obsTelemetryInterval || 45) * 1000);
+          const effectiveHeartbeat = isLive ? configuredHeartbeat : Math.max(150000, configuredHeartbeat * 3);
+          const criticalTelemetryChange =
+            !lastCloudState ||
+            lastCloudState.streaming !== isLive ||
+            lastCloudState.recording !== isRec ||
+            lastCloudState.scene !== currentScene ||
+            lastCloudState.droppedFrames !== droppedFrames;
 
-          if (isActive) {
-            const configuredInterval = (settings.obsTelemetryInterval || 45) * 1000;
-            const pollMs = (typeof document !== 'undefined' && document.hidden) ? Math.max(30000, configuredInterval * 2) : Math.min(10000, configuredInterval);
-            timer = setTimeout(fetchTelemetry, pollMs);
+          if (criticalTelemetryChange || postNow - lastCloudPostAt >= effectiveHeartbeat) {
+            lastCloudPostAt = postNow;
+            lastCloudState = { streaming: isLive, recording: isRec, scene: currentScene, droppedFrames };
+            fetch('/api/obs-telemetry', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(localData)
+            }).catch(() => {});
           }
+
+          scheduleNext();
           return;
         } catch {
           // Fallback to cloud fetch
@@ -224,18 +247,26 @@ export default function AdminPage() {
         // Ignore telemetry fetch errors
       }
 
-      if (isActive) {
-        const configuredInterval = (settings.obsTelemetryInterval || 45) * 1000;
-        const pollMs = (typeof document !== 'undefined' && document.hidden) ? Math.max(60000, configuredInterval * 2) : configuredInterval;
-        timer = setTimeout(fetchTelemetry, pollMs);
+      scheduleNext();
+    };
+
+    const handleVisibility = () => {
+      if (typeof document !== 'undefined' && !document.hidden) {
+        scheduleNext(300);
       }
     };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibility);
+    }
 
     fetchTelemetry();
 
     return () => {
       isActive = false;
       if (timer) clearTimeout(timer);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibility);
+      }
     };
   }, [settings.obsTelemetryEnabled, settings.obsTelemetryInterval, obsStatus]);
 
@@ -705,8 +736,8 @@ export default function AdminPage() {
     const schedulePoll = (delayMs?: number) => {
       if (!isActive) return;
       if (pollTimer) clearTimeout(pollTimer);
-      const hidden = typeof document !== 'undefined' && document.hidden;
-      pollTimer = setTimeout(pollSettings, delayMs ?? (hidden ? 60000 : 15000));
+      if (typeof document !== 'undefined' && document.hidden) return;
+      pollTimer = setTimeout(pollSettings, delayMs ?? 30000);
     };
 
     const pollSettings = async () => {
@@ -1425,6 +1456,12 @@ export default function AdminPage() {
   const [autoSwitchStatus, setAutoSwitchStatus] = useState<string>('Idle');
 
   useEffect(() => {
+    // Cloud deployments delegate auto-switch directly to the OBS overlay client; only local servers run this loop
+    const isLocalHost =
+      typeof window !== 'undefined' &&
+      (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+    if (!isLocalHost) return;
+
     // 1. Tell backend to start or stop when the toggle changes
     if (settings.obsAutoSwitchSceneToggle && settings.obsWebsocketUrl) {
       fetch('/api/auto-switch-service', {
