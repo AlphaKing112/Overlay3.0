@@ -1,5 +1,19 @@
 /* === CSS CUSTOM PROPERTIES === */
 :root {
+  /* Font families (loaded via Google Fonts stylesheet in layout.tsx so Turbopack builds never fail) */
+  --font-montserrat: 'Montserrat', sans-serif;
+  --font-inter: 'Inter', sans-serif;
+  --font-teko: 'Teko', sans-serif;
+  --font-bangers: 'Bangers', cursive;
+  --font-courier: 'Courier Prime', monospace;
+  --font-comic: 'Comic Neue', cursive;
+  --font-anton: 'Anton', sans-serif;
+  --font-bebas: 'Bebas Neue', sans-serif;
+  --font-oswald: 'Oswald', sans-serif;
+  --font-russo: 'Russo One', sans-serif;
+  --font-righteous: 'Righteous', cursive;
+  --font-marker: 'Permanent Marker', cursive;
+
   /* Font sizes (scaled up by 25%) */
   --font-size-xs: 0.9375rem;
   /* 0.75rem * 1.25 */
@@ -40,6 +54,11 @@
     0 0 6px rgba(0, 0, 0, 0.4);
   --letter-spacing-compact: 0.01em;
   --letter-spacing-uppercase: 0.08em;
+}
+
+html,
+body {
+  font-family: var(--font-montserrat);
 }
 
 /* === OVERLAY CONTAINER === */
