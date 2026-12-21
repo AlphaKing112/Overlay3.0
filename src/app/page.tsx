@@ -2167,7 +2167,7 @@ export default function AdminPage() {
                           <div className="settings-toggle-row">
                             <div className="ltw-row-info">
                               <div className="ltw-row-title">⚠️ Show Weather Warnings</div>
-                              <div className="ltw-row-desc">Highlight severe weather alerts active for your area.</div>
+                              <div className="ltw-row-desc">Official US NWS alerts plus live storm, high wind, dense fog &amp; extreme temp badges.</div>
                             </div>
                             <label className="toggle-switch">
                               <input
@@ -2177,6 +2177,82 @@ export default function AdminPage() {
                               />
                               <span className="slider"></span>
                             </label>
+                          </div>
+
+                          {(settings.showWeatherWarnings ?? true) && (
+                            <>
+                              <div>
+                                <label className="group-label" style={{ marginBottom: '6px' }}>Alert Sensitivity</label>
+                                <RadioGroup
+                                  value={settings.weatherWarningSensitivity || 'all'}
+                                  onChange={(value) => handleSettingsChange({ weatherWarningSensitivity: value as 'all' | 'severe' })}
+                                  options={[
+                                    { value: 'all', label: 'All Alerts', icon: '⚠️', description: 'Storms, wind ≥35 mph, fog & 90°F+/32°F-' },
+                                    { value: 'severe', label: 'Severe Only', icon: '🚨', description: 'Tornado, severe storms, ice & extreme temps' }
+                                  ]}
+                                />
+                              </div>
+
+                              <div className="settings-toggle-row">
+                                <div className="ltw-row-info">
+                                  <div className="ltw-row-title">
+                                    🧪 Preview Sample Warning
+                                    {settings.weatherWarningPreview && (
+                                      <span className="ltw-subcard-badge" style={{ background: 'rgba(251, 146, 60, 0.2)', borderColor: 'rgba(251, 146, 60, 0.5)', color: '#fdba74' }}>
+                                        Preview Active
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="ltw-row-desc">Temporarily display sample storm &amp; heat badges on OBS to check appearance and sizing.</div>
+                                </div>
+                                <label className="toggle-switch">
+                                  <input
+                                    type="checkbox"
+                                    checked={settings.weatherWarningPreview ?? false}
+                                    onChange={(e) => handleSettingsChange({ weatherWarningPreview: e.target.checked })}
+                                  />
+                                  <span className="slider"></span>
+                                </label>
+                              </div>
+                            </>
+                          )}
+                        </div>
+
+                        <div className="ltw-scale-box">
+                          <div className="ltw-scale-header">
+                            <div>
+                              <div className="ltw-row-title">🔍 Weather Size Scale</div>
+                              <div className="ltw-row-desc">Resize temperature, conditions, and warnings independently from Time &amp; Location.</div>
+                            </div>
+                            <div className="ltw-scale-actions">
+                              {Math.round((settings.weatherScale ?? 1.0) * 100) !== 100 && (
+                                <button
+                                  type="button"
+                                  className="ltw-scale-reset"
+                                  onClick={() => handleSettingsChange({ weatherScale: 1.0 })}
+                                >
+                                  Reset 100%
+                                </button>
+                              )}
+                              <span className="ltw-scale-value">
+                                {Math.round((settings.weatherScale ?? 1.0) * 100)}%
+                              </span>
+                            </div>
+                          </div>
+                          <input
+                            type="range"
+                            min="0.5"
+                            max="3.0"
+                            step="0.05"
+                            value={settings.weatherScale ?? 1.0}
+                            onChange={(e) => handleSettingsChange({ weatherScale: parseFloat(e.target.value) })}
+                            className="range-input"
+                            style={{ width: '100%' }}
+                          />
+                          <div className="ltw-scale-labels">
+                            <span>50% (Compact)</span>
+                            <span>100% (Default)</span>
+                            <span>300% (Huge)</span>
                           </div>
                         </div>
                       </div>

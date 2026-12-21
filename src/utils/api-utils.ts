@@ -76,11 +76,23 @@ async function fetchWithRetry(
 }
 
 // === 🌤️ WEATHER TYPES ===
+export interface WeatherAlertItem {
+  event: string;
+  severity: 'extreme' | 'severe' | 'moderate' | 'minor';
+  source?: 'nws' | 'condition' | 'wind' | 'visibility' | 'temperature';
+  detail?: string;
+}
+
 export interface WeatherData {
   temp: number; // actual temperature
   desc: string;
   id?: number; // OpenWeatherMap condition code for warnings
   feelsLike?: number; // "feels like" temperature for heat warnings
+  windSpeedMs?: number; // wind speed in m/s
+  windGustMs?: number; // wind gust in m/s
+  visibilityM?: number; // visibility in meters
+  humidity?: number; // relative humidity %
+  alerts?: WeatherAlertItem[]; // Official active weather alerts (US NWS)
 }
 
 export interface WeatherTimezoneResponse {
@@ -292,6 +304,92 @@ export async function fetchLocationFromLocationIQ(
  * Fetches weather, timezone, and sunrise/sunset data from OpenWeatherMap API
  * Includes sunrise/sunset times for accurate day/night detection
  */
+function isWithinUSWeatherBounds(lat: number, lon: number): boolean {
+  // Continental US
+  if (lat >= 24 && lat <= 50 && lon >= -125 && lon <= -66) return true;
+  // Alaska
+  if (lat >= 51 && lat <= 72 && lon >= -172 && lon <= -129) return true;
+  // Hawaii
+  if (lat >= 18 && lat <= 23 && lon >= -161 && lon <= -154) return true;
+  // Puerto Rico & USVI
+  if (lat >= 17 && lat <= 19 && lon >= -68 && lon <= -64) return true;
+  return false;
+}
+
+async function fetchNWSActiveAlerts(lat: number, lon: number): Promise<WeatherAlertItem[]> {
+  if (!isWithinUSWeatherBounds(lat, lon)) {
+    return [];
+  }
+
+  try {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 2500);
+    const response = await fetch(
+      `https://api.weather.gov/alerts/active?point=${lat.toFixed(4)},${lon.toFixed(4)}&status=actual`,
+      {
+        headers: { Accept: 'application/geo+json' },
+        signal: controller.signal,
+      }
+    );
+    clearTimeout(timeoutId);
+
+    if (!response.ok) return [];
+    const data = await response.json();
+    const features = Array.isArray(data?.features) ? data.features : [];
+    const nowMs = Date.now();
+    const seen = new Set<string>();
+    const parsed: WeatherAlertItem[] = [];
+
+    for (const feature of features) {
+      const props = feature?.properties;
+      if (!props || typeof props.event !== 'string') continue;
+
+      const endStr = props.ends || props.expires;
+      if (typeof endStr === 'string') {
+        const endMs = Date.parse(endStr);
+        if (!Number.isNaN(endMs) && endMs <= nowMs) continue;
+      }
+
+      const key = props.event.trim().toLowerCase();
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+
+      const rawSev = typeof props.severity === 'string' ? props.severity.toLowerCase() : '';
+      const severity: WeatherAlertItem['severity'] =
+        rawSev === 'extreme' ? 'extreme' :
+        rawSev === 'severe' ? 'severe' :
+        rawSev === 'moderate' ? 'moderate' : 'minor';
+
+      let detail = 'NWS';
+      if (typeof props.ends === 'string' || typeof props.expires === 'string') {
+        const endDate = new Date(props.ends || props.expires);
+        if (!Number.isNaN(endDate.getTime())) {
+          const shortTime = endDate.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+          detail = `TIL ${shortTime.replace(':00 ', ' ')}`;
+        }
+      }
+
+      parsed.push({
+        event: props.event.trim(),
+        severity,
+        source: 'nws',
+        detail,
+      });
+    }
+
+    const order: Record<WeatherAlertItem['severity'], number> = {
+      extreme: 4,
+      severe: 3,
+      moderate: 2,
+      minor: 1,
+    };
+
+    return parsed.sort((a, b) => order[b.severity] - order[a.severity]).slice(0, 3);
+  } catch {
+    return [];
+  }
+}
+
 export async function fetchWeatherAndTimezoneFromOpenWeatherMap(
   lat: number,
   lon: number,
@@ -318,7 +416,10 @@ export async function fetchWeatherAndTimezoneFromOpenWeatherMap(
 
     const url = `https://api.openweathermap.org/data/2.5/weather?lat=${lat}&lon=${lon}&appid=${apiKey}&units=metric`;
 
-    const response = await fetchWithRetry(url);
+    const [response, nwsAlerts] = await Promise.all([
+      fetchWithRetry(url),
+      fetchNWSActiveAlerts(lat, lon),
+    ]);
 
     if (!response.ok) {
       let error: string;
@@ -359,6 +460,11 @@ export async function fetchWeatherAndTimezoneFromOpenWeatherMap(
         desc: data.weather[0].description || 'unknown',
         id: data.weather[0].id,
         feelsLike: typeof data.main.feels_like === 'number' ? Math.round(data.main.feels_like) : undefined,
+        windSpeedMs: typeof data.wind?.speed === 'number' ? data.wind.speed : undefined,
+        windGustMs: typeof data.wind?.gust === 'number' ? data.wind.gust : undefined,
+        visibilityM: typeof data.visibility === 'number' ? data.visibility : undefined,
+        humidity: typeof data.main?.humidity === 'number' ? data.main.humidity : undefined,
+        ...(nwsAlerts.length > 0 ? { alerts: nwsAlerts } : {}),
       };
 
       ApiLogger.info('openweathermap', 'Weather data received', weather);
@@ -369,6 +475,11 @@ export async function fetchWeatherAndTimezoneFromOpenWeatherMap(
         desc: data.weather[0].description || 'unknown',
         id: data.weather[0].id,
         feelsLike: Math.round(data.main.feels_like),
+        windSpeedMs: typeof data.wind?.speed === 'number' ? data.wind.speed : undefined,
+        windGustMs: typeof data.wind?.gust === 'number' ? data.wind.gust : undefined,
+        visibilityM: typeof data.visibility === 'number' ? data.visibility : undefined,
+        humidity: typeof data.main?.humidity === 'number' ? data.main.humidity : undefined,
+        ...(nwsAlerts.length > 0 ? { alerts: nwsAlerts } : {}),
       };
 
       ApiLogger.info('openweathermap', 'Weather data received (using feels_like as regular temp unavailable)', weather);

@@ -348,6 +348,15 @@ export function validateAndSanitizeSettings(input: unknown): OverlaySettings {
     showCountryName: cleanSettings.showCountryName ?? DEFAULT_OVERLAY_SETTINGS.showCountryName,
     showWeather: cleanSettings.showWeather ?? DEFAULT_OVERLAY_SETTINGS.showWeather,
     showWeatherWarnings: cleanSettings.showWeatherWarnings ?? DEFAULT_OVERLAY_SETTINGS.showWeatherWarnings,
+    weatherWarningSensitivity: (cleanSettings.weatherWarningSensitivity === 'all' || cleanSettings.weatherWarningSensitivity === 'severe')
+      ? cleanSettings.weatherWarningSensitivity
+      : DEFAULT_OVERLAY_SETTINGS.weatherWarningSensitivity,
+    weatherWarningPreview: typeof cleanSettings.weatherWarningPreview === 'boolean'
+      ? cleanSettings.weatherWarningPreview
+      : DEFAULT_OVERLAY_SETTINGS.weatherWarningPreview,
+    weatherScale: typeof cleanSettings.weatherScale === 'number'
+      ? Math.min(Math.max(cleanSettings.weatherScale, 0.5), 3.0)
+      : DEFAULT_OVERLAY_SETTINGS.weatherScale,
     showTimeWeatherLocation: cleanSettings.showTimeWeatherLocation ?? DEFAULT_OVERLAY_SETTINGS.showTimeWeatherLocation,
     weatherConditionDisplay: cleanSettings.weatherConditionDisplay ?? DEFAULT_OVERLAY_SETTINGS.weatherConditionDisplay,
     temperatureUnit: (cleanSettings.temperatureUnit === 'F' || cleanSettings.temperatureUnit === 'both')

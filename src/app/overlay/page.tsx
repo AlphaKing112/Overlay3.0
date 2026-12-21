@@ -52,7 +52,8 @@ const {
   BITRATE_UPDATE_INTERVAL,
 } = TIMERS;
 import { distanceInMeters, calculateDistanceProgress } from '@/utils/location-utils';
-import { fetchWeatherAndTimezoneFromOpenWeatherMap, fetchLocationFromLocationIQ, fetchBitrateStats, type SunriseSunsetData } from '@/utils/api-utils';
+import { fetchWeatherAndTimezoneFromOpenWeatherMap, fetchLocationFromLocationIQ, fetchBitrateStats, type SunriseSunsetData, type WeatherData } from '@/utils/api-utils';
+import { buildWeatherWarnings } from '@/utils/weather-warnings';
 import { formatLocation, formatCountryName, type LocationData } from '@/utils/location-utils';
 import { checkRateLimit } from '@/utils/rate-limiting';
 import {
@@ -183,7 +184,7 @@ function OverlayPage() {
     locationRef.current = location;
   }, [location]);
 
-  const [weather, setWeather] = useState<{ temp: number; desc: string; id?: number; feelsLike?: number } | null>(null);
+  const [weather, setWeather] = useState<WeatherData | null>(null);
   const weatherRef = useRef(weather);
   useEffect(() => {
     weatherRef.current = weather;
@@ -881,7 +882,7 @@ function OverlayPage() {
     lastSuccessfulLocationFetch.current = Date.now();
   }, []);
 
-  const updateWeather = useCallback((weatherData: { temp: number; desc: string; id?: number; feelsLike?: number }) => {
+  const updateWeather = useCallback((weatherData: WeatherData) => {
     setWeather(weatherData);
     weatherRef.current = weatherData;
     lastSuccessfulWeatherFetch.current = Date.now();
@@ -4965,7 +4966,7 @@ function OverlayPage() {
                         lastWeatherTime.current = Date.now();
                         if (weatherResult && typeof weatherResult === 'object' && 'weather' in weatherResult) {
                           const result = weatherResult as {
-                            weather?: { temp: number; desc: string; id?: number; feelsLike?: number };
+                            weather?: WeatherData;
                             timezone?: string;
                             sunriseSunset?: SunriseSunsetData;
                           };
@@ -5238,7 +5239,7 @@ function OverlayPage() {
         lastWeatherTime.current = Date.now();
         if (weatherResult && typeof weatherResult === 'object' && 'weather' in weatherResult) {
           const result = weatherResult as {
-            weather?: { temp: number; desc: string; id?: number; feelsLike?: number };
+            weather?: WeatherData;
             timezone?: string;
             sunriseSunset?: SunriseSunsetData;
           };
@@ -5490,7 +5491,24 @@ function OverlayPage() {
 
 
   const weatherDisplay = useMemo(() => {
+    const warningsEnabled = settings.showWeatherWarnings !== false;
+    const isPreviewingWarnings = warningsEnabled && Boolean(settings.weatherWarningPreview);
+
     if (!weather) {
+      if (isPreviewingWarnings) {
+        const previewWarnings = buildWeatherWarnings(null, {
+          sensitivity: settings.weatherWarningSensitivity,
+          temperatureUnit: settings.temperatureUnit,
+          preview: true,
+        });
+        return {
+          temperature: settings.temperatureUnit === 'F' ? '⛈️ 96°F' : '⛈️ 36°C (96°F)',
+          icon: settings.weatherConditionDisplay === 'hidden' ? null : '⛈️',
+          description: settings.weatherConditionDisplay === 'hidden' ? null : 'Severe Storm (Preview)',
+          tempColor: '#f87171',
+          warnings: previewWarnings,
+        };
+      }
       // No weather data - return null (no logging to reduce console spam)
       return null;
     }
@@ -5522,45 +5540,37 @@ function OverlayPage() {
       '#ffffff';
 
     const tempEmoji = getWeatherIcon(weather.desc, true, isNightTime) || '';
-    
-    // Add weather warning based on OpenWeatherMap condition ID
-    let warningText = '';
-    let warningColor = '#ffffff';
 
-    if (settings.showWeatherWarnings !== false) {
-      if (weather.id !== undefined) {
-        if (weather.id >= 200 && weather.id <= 232) { warningText = '| ⚡ THUNDERSTORM WARNING'; warningColor = '#eab308'; } // Yellow
-        else if (weather.id === 502 || weather.id === 503 || weather.id === 504) { warningText = '| 🌧️⚠️ HEAVY RAIN WARNING'; warningColor = '#3b82f6'; } // Blue
-        else if (weather.id === 602 || weather.id === 622) { warningText = '| ❄️⚠️ HEAVY SNOW WARNING'; warningColor = '#e0f2fe'; } // Light Blue
-        else if (weather.id === 711) { warningText = '| 💨⚠️ SMOKE WARNING'; warningColor = '#9ca3af'; } // Gray
-        else if (weather.id === 762) { warningText = '| 🌋⚠️ VOLCANIC ASH WARNING'; warningColor = '#f97316'; } // Orange
-        else if (weather.id === 771) { warningText = '| 💨⚠️ SQUALL WARNING'; warningColor = '#60a5fa'; } // Blue
-        else if (weather.id === 781) { warningText = '| 🌪️⚠️ TORNADO WARNING'; warningColor = '#9333ea'; } // Purple
-      }
+    const warnings = warningsEnabled
+      ? buildWeatherWarnings(weather, {
+          sensitivity: settings.weatherWarningSensitivity,
+          temperatureUnit: settings.temperatureUnit,
+          preview: isPreviewingWarnings,
+        })
+      : [];
 
-      // Temperature-based warnings (if no severe condition warning exists)
-      if (!warningText) {
-        // Use feelsLike temperature for heat warning if available, otherwise use actual temp
-        const effectiveTempF = weather.feelsLike !== undefined ? celsiusToFahrenheit(weather.feelsLike) : tempF;
-        if (effectiveTempF >= 90) { warningText = '| 🔥⚠️ HEAT WARNING'; warningColor = '#ef4444'; } // Red
-        else if (effectiveTempF <= 32) { warningText = '| 🧊⚠️ FREEZE WARNING'; warningColor = '#60a5fa'; } // Blue
-      }
-    }
-    
     const temperatureStr = (settings.temperatureUnit ?? 'both') === 'F'
       ? `${tempEmoji} ${tempF}°F`.trim()
       : `${tempEmoji} ${weather.temp}°C (${tempF}°F)`.trim();
 
-    const display = {
+    return {
       temperature: temperatureStr,
-      icon: icon,
-      description: description,
+      icon,
+      description,
       tempColor,
-      warningText,
-      warningColor
+      warnings,
     };
-    return display;
-  }, [weather, settings.weatherConditionDisplay, settings.temperatureUnit, settings.showWeatherWarnings, getWeatherIcon, isNotableWeatherCondition, isNightTime]);
+  }, [
+    weather,
+    settings.weatherConditionDisplay,
+    settings.temperatureUnit,
+    settings.showWeatherWarnings,
+    settings.weatherWarningSensitivity,
+    settings.weatherWarningPreview,
+    getWeatherIcon,
+    isNotableWeatherCondition,
+    isNightTime,
+  ]);
 
   const weatherDisplayRef = useRef<any>(null);
   useEffect(() => {
@@ -5829,16 +5839,37 @@ function OverlayPage() {
 
       {/* Weather section */}
       {weatherDisplay && settings.showWeather && (
-        <div className="weather weather-line">
+        <div
+          className="weather weather-line weather-main-line"
+          style={{ '--weather-scale': settings.weatherScale ?? 1.0 } as React.CSSProperties}
+        >
           <div className="weather-text-group">
             <div className="weather-temperature">
               <span style={{ color: weatherDisplay.tempColor }}>{weatherDisplay.temperature}</span>
-              {weatherDisplay.warningText && <span style={{ color: weatherDisplay.warningColor, fontWeight: 'bold', marginLeft: '6px' }}>{weatherDisplay.warningText}</span>}
             </div>
             {(weatherDisplay.icon || weatherDisplay.description) && (
               <div className="weather-condition-group">
                 {weatherDisplay.description && <span className="weather-description-text">{weatherDisplay.description}</span>}
                 {weatherDisplay.icon && <span className="weather-icon-inline">{weatherDisplay.icon}</span>}
+              </div>
+            )}
+            {weatherDisplay.warnings.length > 0 && (
+              <div className="weather-warnings-list">
+                {weatherDisplay.warnings.map((w) => (
+                  <div
+                    key={w.id}
+                    className={`weather-warning-pill severity-${w.severity}`}
+                    style={{
+                      '--warning-accent': w.color,
+                      '--warning-bg': w.bgColor,
+                      '--warning-border': w.borderColor,
+                    } as React.CSSProperties}
+                  >
+                    <span className="weather-warning-icon" aria-hidden="true">{w.icon}</span>
+                    <span className="weather-warning-label">{w.label}</span>
+                    {w.detail && <span className="weather-warning-detail">{w.detail}</span>}
+                  </div>
+                ))}
               </div>
             )}
           </div>

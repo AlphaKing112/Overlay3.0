@@ -95,6 +95,9 @@ export interface OverlaySettings {
   showCountryName: boolean;
   showWeather: boolean;
   showWeatherWarnings?: boolean;
+  weatherWarningSensitivity?: 'all' | 'severe';
+  weatherWarningPreview?: boolean;
+  weatherScale?: number;
   showTimeWeatherLocation?: boolean;
   weatherConditionDisplay: DisplayMode;
   temperatureUnit?: 'both' | 'F';
@@ -440,6 +443,9 @@ export const DEFAULT_OVERLAY_SETTINGS: OverlaySettings = {
   showCountryName: true,
   showWeather: true,
   showWeatherWarnings: true,
+  weatherWarningSensitivity: 'all',
+  weatherWarningPreview: false,
+  weatherScale: 1.0,
   showTimeWeatherLocation: true,
   weatherConditionDisplay: 'auto',
   temperatureUnit: 'both',
@@ -733,6 +739,9 @@ export const SETTINGS_CONFIG: Record<Exclude<keyof OverlaySettings, 'todos' | 'u
   showCountryName: 'boolean',
   showWeather: 'boolean',
   showWeatherWarnings: 'boolean',
+  weatherWarningSensitivity: 'string',
+  weatherWarningPreview: 'boolean',
+  weatherScale: 'number',
   showTimeWeatherLocation: 'boolean',
   weatherConditionDisplay: 'string',
   temperatureUnit: 'string',
