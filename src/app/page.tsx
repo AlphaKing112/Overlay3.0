@@ -4719,15 +4719,24 @@ export default function AdminPage() {
                             })
                           }
                           className={`btn btn-small ${btn.neg ? 'btn-danger' : 'btn-secondary'}`}
-                          style={{ padding: '6px 12px', fontWeight: 'bold', minWidth: '58px' }}
+                          style={{
+                            padding: '6px 11px',
+                            minHeight: '34px',
+                            fontSize: '0.84em',
+                            fontWeight: 'bold',
+                            minWidth: '54px',
+                            background: btn.neg ? 'rgba(239, 68, 68, 0.2)' : 'rgba(255, 255, 255, 0.1)',
+                            border: btn.neg ? '1px solid rgba(239, 68, 68, 0.5)' : '1px solid rgba(255, 255, 255, 0.2)',
+                            color: btn.neg ? '#fca5a5' : '#ffffff',
+                          }}
                         >
                           {btn.label}
                         </button>
                       ))}
                     </div>
 
-                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'flex-end' }}>
-                      <div style={{ width: '90px' }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(75px, 100px)) 1fr', gap: '8px', alignItems: 'end' }}>
+                      <div>
                         <label style={{ display: 'block', fontSize: '0.75em', opacity: 0.75, marginBottom: '4px' }}>Minutes</label>
                         <input
                           type="number"
@@ -4736,10 +4745,10 @@ export default function AdminPage() {
                           value={countdownCustomMin}
                           onChange={(e) => setCountdownCustomMin(Math.max(0, parseInt(e.target.value, 10) || 0))}
                           className="text-input"
-                          style={{ width: '100%', textAlign: 'center' }}
+                          style={{ width: '100%', textAlign: 'center', height: '38px' }}
                         />
                       </div>
-                      <div style={{ width: '90px' }}>
+                      <div>
                         <label style={{ display: 'block', fontSize: '0.75em', opacity: 0.75, marginBottom: '4px' }}>Seconds</label>
                         <input
                           type="number"
@@ -4748,41 +4757,51 @@ export default function AdminPage() {
                           value={countdownCustomSec}
                           onChange={(e) => setCountdownCustomSec(Math.min(59, Math.max(0, parseInt(e.target.value, 10) || 0)))}
                           className="text-input"
-                          style={{ width: '100%', textAlign: 'center' }}
+                          style={{ width: '100%', textAlign: 'center', height: '38px' }}
                         />
                       </div>
-                      <button
-                        type="button"
-                        disabled={countdownActionBusy || (countdownCustomMin * 60 + countdownCustomSec) <= 0}
-                        onClick={() =>
-                          handleCountdownAction({
-                            action: 'add',
-                            seconds: countdownCustomMin * 60 + countdownCustomSec,
-                            source: 'manual',
-                            label: 'Manual Add',
-                          })
-                        }
-                        className="btn btn-primary btn-small"
-                        style={{ padding: '9px 14px', fontWeight: 'bold' }}
-                      >
-                        + Add Custom Time
-                      </button>
-                      <button
-                        type="button"
-                        disabled={countdownActionBusy || (countdownCustomMin * 60 + countdownCustomSec) <= 0}
-                        onClick={() =>
-                          handleCountdownAction({
-                            action: 'add',
-                            seconds: -(countdownCustomMin * 60 + countdownCustomSec),
-                            source: 'manual',
-                            label: 'Adjusted',
-                          })
-                        }
-                        className="btn btn-danger btn-small"
-                        style={{ padding: '9px 12px', fontWeight: 'bold' }}
-                      >
-                        - Subtract
-                      </button>
+                      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', gridColumn: '1 / -1' }}>
+                        <button
+                          type="button"
+                          disabled={countdownActionBusy || (countdownCustomMin * 60 + countdownCustomSec) <= 0}
+                          onClick={() =>
+                            handleCountdownAction({
+                              action: 'add',
+                              seconds: countdownCustomMin * 60 + countdownCustomSec,
+                              source: 'manual',
+                              label: 'Manual Add',
+                            })
+                          }
+                          className="btn btn-primary btn-small"
+                          style={{ flex: '1 1 140px', padding: '8px 14px', minHeight: '38px', fontWeight: 'bold' }}
+                        >
+                          + Add Custom Time
+                        </button>
+                        <button
+                          type="button"
+                          disabled={countdownActionBusy || (countdownCustomMin * 60 + countdownCustomSec) <= 0}
+                          onClick={() =>
+                            handleCountdownAction({
+                              action: 'add',
+                              seconds: -(countdownCustomMin * 60 + countdownCustomSec),
+                              source: 'manual',
+                              label: 'Adjusted',
+                            })
+                          }
+                          className="btn btn-danger btn-small"
+                          style={{
+                            flex: '0 1 125px',
+                            padding: '8px 14px',
+                            minHeight: '38px',
+                            fontWeight: 'bold',
+                            background: 'rgba(239, 68, 68, 0.22)',
+                            border: '1px solid rgba(239, 68, 68, 0.55)',
+                            color: '#fca5a5',
+                          }}
+                        >
+                          - Subtract
+                        </button>
+                      </div>
                     </div>
                   </div>
 

@@ -1560,7 +1560,12 @@ function OverlayPage() {
         const data = rawEvent.data || rawEvent.event || rawEvent;
         if (!data) return;
 
-        const eventType = (rawEvent.type || '').toLowerCase() || (rawEvent.listener || '').toLowerCase() || (rawEvent.event || '').toLowerCase();
+        const rawTypeStr =
+          typeof rawEvent.type === 'string' && rawEvent.type ? rawEvent.type :
+          typeof rawEvent.listener === 'string' && rawEvent.listener ? rawEvent.listener :
+          typeof rawEvent.event === 'string' ? rawEvent.event :
+          typeof data.type === 'string' ? data.type : '';
+        const eventType = rawTypeStr.toLowerCase();
         const username = data.username || data.name || data.nick || 'Anonymous';
         const chatText = (data.text || data.message || data.comment || data.body || '').trim();
         
@@ -1580,8 +1585,14 @@ function OverlayPage() {
         // Read latest settings from ref — no stale closure risk
         const currentSettings = seSettingsRef.current;
 
-        // ── Tip / Donation ─────────────────────────────────────────────
-        if (eventType === 'tip' || eventType === 'donation' || eventType.includes('tip')) {
+        // ── Tip / Donation / Superchat ─────────────────────────────────
+        if (
+          eventType === 'tip' ||
+          eventType === 'donation' ||
+          eventType.includes('tip') ||
+          eventType.includes('donation') ||
+          eventType.includes('superchat')
+        ) {
           sourceType = 'tip';
           if (typeof data.amount === 'number') {
             amount = data.amount;
@@ -3414,6 +3425,17 @@ function OverlayPage() {
               altitudeDisplay: data.altitudeDisplay || DEFAULT_OVERLAY_SETTINGS.altitudeDisplay,
               speedDisplay: data.speedDisplay || DEFAULT_OVERLAY_SETTINGS.speedDisplay,
             } as OverlaySettings;
+
+            // Preserve locally-applied live countdown increments if Edge CDN cache is momentarily behind
+            const localCountdownTs = seSettingsRef.current?.countdownStateUpdatedAt || 0;
+            if (localCountdownTs > (mergedData.countdownStateUpdatedAt || 0)) {
+              mergedData.countdownIsRunning = seSettingsRef.current.countdownIsRunning;
+              mergedData.countdownEndTimestamp = seSettingsRef.current.countdownEndTimestamp;
+              mergedData.countdownPausedRemainingMs = seSettingsRef.current.countdownPausedRemainingMs;
+              mergedData.countdownLastAddEvent = seSettingsRef.current.countdownLastAddEvent;
+              mergedData.countdownStateUpdatedAt = localCountdownTs;
+            }
+
             const newHash = createSettingsHash(mergedData);
             if (newHash !== lastSettingsHash.current) {
               lastSettingsHash.current = newHash;
