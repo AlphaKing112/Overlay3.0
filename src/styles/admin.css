@@ -1916,6 +1916,31 @@ select.todo-input option {
 }
 
 @media (max-width: 600px) {
+  .url-input-group {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .url-input-col.type-col,
+  .url-input-col.res-col,
+  .url-input-col.label-col,
+  .url-input-col.url-col {
+    width: 100%;
+    min-width: 100%;
+    flex: none;
+  }
+
+  .url-add-btn {
+    width: 100%;
+    align-self: stretch;
+  }
+
+  .url-item-header {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.6rem;
+  }
+
   .url-controls-container {
     flex-direction: column;
     gap: 0.75rem;
@@ -3629,6 +3654,18 @@ html, body {
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.55);
 }
 
+.overlay-preview-url-tag.compact {
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  font-size: 10.5px;
+}
+
+.overlay-preview-url-tag.compact .overlay-preview-url-dot {
+  width: 6px;
+  height: 6px;
+}
+
 .overlay-preview-url-tag-meta {
   font-size: 10.5px;
   color: #94a3b8;
@@ -3639,7 +3676,7 @@ html, body {
   position: absolute;
   padding: 0;
   touch-action: none;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.65);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.7);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -3667,10 +3704,17 @@ html, body {
     display: none;
   }
   .overlay-preview-url-bar {
-    padding: 5px 10px;
+    padding: 6px 10px;
+    gap: 6px;
   }
-  .overlay-preview-url-coords {
-    display: none;
+  .overlay-preview-url-hud {
+    width: 100%;
+    justify-content: space-between;
+    margin-left: 0;
+  }
+  .overlay-preview-step-btn {
+    min-height: 28px;
+    padding: 4px 10px;
   }
 }
 

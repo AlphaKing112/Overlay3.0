@@ -6941,7 +6941,7 @@ export default function AdminPage() {
             <div className="ltw-stack">
               <AdminSubcard
                 title="➕ Add Link or Browser Embed"
-                badge={
+                actions={
                   <button
                     type="button"
                     className="btn btn-secondary btn-small"
@@ -6952,7 +6952,7 @@ export default function AdminPage() {
                   </button>
                 }
               >
-              <p className="ltw-desc" style={{ marginBottom: '10px' }}>
+              <p className="ltw-row-desc" style={{ margin: '0 0 8px' }}>
                 Links show in the bottom-left box unless dragged; Embeds render browser widgets at their chosen resolution.
               </p>
               <div className="url-input-group">

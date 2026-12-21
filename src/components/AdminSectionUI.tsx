@@ -19,11 +19,13 @@ export function AdminHeaderPill({
 export function AdminSubcard({
   title,
   badge,
+  actions,
   highlight = false,
   children,
 }: {
   title?: React.ReactNode;
   badge?: React.ReactNode;
+  actions?: React.ReactNode;
   highlight?: boolean;
   children: React.ReactNode;
 }) {
@@ -32,9 +34,12 @@ export function AdminSubcard({
       {title && (
         <div className="ltw-subcard-header">
           <h4 className="ltw-subcard-title">{title}</h4>
-          {badge !== undefined && badge !== null && badge !== '' && (
-            <span className="ltw-subcard-badge">{badge}</span>
-          )}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+            {badge !== undefined && badge !== null && badge !== '' && (
+              <span className="ltw-subcard-badge">{badge}</span>
+            )}
+            {actions}
+          </div>
         </div>
       )}
       {children}

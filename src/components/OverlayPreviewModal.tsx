@@ -134,9 +134,11 @@ export function OverlayPreviewModal({
   const scaledWidth = Math.round(1920 * scale);
   const scaledHeight = Math.round(1080 * scale);
   const invScale = 1 / Math.max(scale, 0.08);
-  const borderPx = Math.max(2, Math.round(2.5 * invScale));
-  const gripSize = Math.round(32 * invScale);
-  const gripInset = Math.round(6 * invScale);
+  const isCompactViewport = scale < 0.45 || stageSize.width < 640;
+  const borderPx = Math.max(1.5, Math.round(2 * invScale));
+  const gripScreenPx = isCompactViewport ? 18 : 20;
+  const gripSize = Math.round(gripScreenPx * invScale);
+  const gripInset = Math.round(2 * invScale);
 
   const iframeSrc = `/overlay?preview=1${dataMode === 'sample' ? '&demo=1' : ''}&t=${reloadNonce}`;
   const externalHref = `/overlay?preview=1${dataMode === 'sample' ? '&demo=1' : ''}`;
@@ -522,9 +524,33 @@ export function OverlayPreviewModal({
                   const isSelected = u.id === effectiveSelectedId;
                   const isDragging = u.id === activeDragId;
                   const editable = Boolean(onUpdateUrls);
-                  const minTouchWidth = Math.max(geo.width, Math.round(90 * invScale));
-                  const minTouchHeight = Math.max(geo.height, Math.round(44 * invScale));
+                  const minTouchWidth = Math.max(geo.width, Math.round(56 * invScale));
+                  const minTouchHeight = Math.max(geo.height, Math.round(36 * invScale));
                   const isText = geo.kind === 'text';
+
+                  // Float tag above the box on open space so mobile interiors stay clear for dragging
+                  const tagClearance = Math.round(28 * invScale);
+                  const tagGap = Math.round(5 * invScale);
+                  const hasRoomAbove = geo.top >= tagClearance;
+                  const hasRoomBelow = geo.top + minTouchHeight <= 1080 - tagClearance;
+                  const alignRight = geo.left > 1320;
+                  const tagPosStyle: React.CSSProperties = hasRoomAbove
+                    ? {
+                        bottom: `${minTouchHeight + tagGap}px`,
+                        ...(alignRight ? { right: 0 } : { left: 0 }),
+                        transformOrigin: alignRight ? 'bottom right' : 'bottom left',
+                      }
+                    : hasRoomBelow
+                    ? {
+                        top: `${minTouchHeight + tagGap}px`,
+                        ...(alignRight ? { right: 0 } : { left: 0 }),
+                        transformOrigin: alignRight ? 'top right' : 'top left',
+                      }
+                    : {
+                        top: `${Math.round(8 * invScale)}px`,
+                        ...(alignRight ? { right: `${Math.round(8 * invScale)}px` } : { left: `${Math.round(8 * invScale)}px` }),
+                        transformOrigin: alignRight ? 'top right' : 'top left',
+                      };
 
                   return (
                     <div
@@ -543,25 +569,23 @@ export function OverlayPreviewModal({
                         borderStyle: isDragging ? 'solid' : 'dashed',
                         borderColor: color,
                         backgroundColor: isDragging
-                          ? `${color}30`
+                          ? `${color}2b`
                           : isSelected
-                          ? `${color}1c`
-                          : `${color}0f`,
+                          ? `${color}16`
+                          : `${color}0a`,
                         boxShadow: isSelected
-                          ? `0 0 0 ${Math.max(1, Math.round(invScale))}px rgba(2,6,23,0.75), inset 0 0 ${Math.round(18 * invScale)}px ${color}33`
+                          ? `0 0 0 ${Math.max(1, Math.round(invScale))}px rgba(2,6,23,0.72)`
                           : undefined,
                         cursor: editable ? (isDragging ? 'grabbing' : 'grab') : 'pointer',
                         zIndex: isDragging ? 50 : isSelected ? 40 : 10 + index,
                       }}
                     >
                       <div
-                        className="overlay-preview-url-tag"
+                        className={`overlay-preview-url-tag ${isCompactViewport ? 'compact' : ''}`}
                         style={{
                           transform: `scale(${invScale})`,
-                          transformOrigin: 'top left',
-                          top: `${Math.round(6 * invScale)}px`,
-                          left: `${Math.round(6 * invScale)}px`,
-                          backgroundColor: 'rgba(15, 23, 42, 0.92)',
+                          ...tagPosStyle,
+                          backgroundColor: 'rgba(15, 23, 42, 0.94)',
                           borderColor: color,
                         }}
                       >
@@ -569,12 +593,20 @@ export function OverlayPreviewModal({
                           className="overlay-preview-url-dot"
                           style={{ backgroundColor: color }}
                         />
-                        <strong>#{index + 1} {u.label}</strong>
-                        <span className="overlay-preview-url-tag-meta">
-                          {isText
-                            ? `LINK · ${Math.round((u.scale ?? 1) * 100)}%`
-                            : `${geo.baseWidth}×${geo.baseHeight} · ${Math.round((u.scale ?? 1) * 100)}%`}
-                        </span>
+                        {isCompactViewport ? (
+                          <span>
+                            <strong>#{index + 1}</strong> · {Math.round((u.scale ?? 1) * 100)}%
+                          </span>
+                        ) : (
+                          <>
+                            <strong>#{index + 1} {u.label}</strong>
+                            <span className="overlay-preview-url-tag-meta">
+                              {isText
+                                ? `LINK · ${Math.round((u.scale ?? 1) * 100)}%`
+                                : `${geo.baseWidth}×${geo.baseHeight} · ${Math.round((u.scale ?? 1) * 100)}%`}
+                            </span>
+                          </>
+                        )}
                       </div>
 
                       {editable && (
@@ -590,8 +622,8 @@ export function OverlayPreviewModal({
                           style={{
                             width: `${gripSize}px`,
                             height: `${gripSize}px`,
-                            borderRadius: `${Math.round(7 * invScale)}px`,
-                            borderWidth: `${borderPx}px`,
+                            borderRadius: `${Math.round(5 * invScale)}px`,
+                            borderWidth: `${Math.max(1.5, Math.round(1.5 * invScale))}px`,
                             borderColor: '#ffffff',
                             backgroundColor: color,
                             cursor: isText ? 'nesw-resize' : 'nwse-resize',
@@ -600,7 +632,33 @@ export function OverlayPreviewModal({
                               ? { top: `${gripInset}px` }
                               : { bottom: `${gripInset}px` }),
                           }}
-                        />
+                        >
+                          <svg
+                            viewBox="0 0 16 16"
+                            fill="none"
+                            aria-hidden="true"
+                            style={{
+                              width: '72%',
+                              height: '72%',
+                              transform: isText ? 'rotate(-90deg)' : undefined,
+                            }}
+                          >
+                            <path
+                              d="M5 11L11 5M11 5H6.5M11 5V9.5"
+                              stroke="#ffffff"
+                              strokeWidth="2.2"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                            />
+                            <path
+                              d="M5 11H9.5M5 11V6.5"
+                              stroke="#ffffff"
+                              strokeWidth="2.2"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                            />
+                          </svg>
+                        </button>
                       )}
                     </div>
                   );
