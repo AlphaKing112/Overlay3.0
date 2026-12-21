@@ -1,6 +1,7 @@
 // Settings validation utility to prevent malicious entries
 
 import { OverlaySettings, DEFAULT_OVERLAY_SETTINGS, SETTINGS_CONFIG, TodoItem, UrlItem, CommandConfigItem } from '@/types/settings';
+import { isValidUrlResolution, isSafeCustomUrl, clampUrlScale, clampUrlOffset } from '@/utils/url-utils';
 
 export const VALID_SETTINGS_KEYS = new Set<string>([
   ...Object.keys(DEFAULT_OVERLAY_SETTINGS),
@@ -129,16 +130,18 @@ export function validateAndSanitizeSettings(input: unknown): OverlaySettings {
         if (url && typeof url === 'object' && 'id' in url && 'url' in url && 'label' in url) {
           const urlObj = url as Record<string, unknown>;
           if (typeof urlObj.id === 'string' && typeof urlObj.url === 'string' && typeof urlObj.label === 'string') {
+            const safeRawUrl = String(urlObj.url).slice(0, 2000);
+            if (!isSafeCustomUrl(safeRawUrl)) continue;
             validUrls.push({
               id: urlObj.id,
-              url: String(urlObj.url).slice(0, 500), // Limit url length
+              url: safeRawUrl, // Support long StreamElements / widget URLs with tokens
               label: String(urlObj.label).slice(0, 100), // Limit label length
               active: typeof urlObj.active === 'boolean' ? urlObj.active : true,
               type: (urlObj.type === 'embed' || urlObj.type === 'text') ? urlObj.type : 'text',
-              resolution: (urlObj.resolution === '800x600' || urlObj.resolution === '720p' || urlObj.resolution === '1080p') ? urlObj.resolution : '1080p',
-              scale: typeof urlObj.scale === 'number' ? urlObj.scale : 1,
-              x: typeof urlObj.x === 'number' ? urlObj.x : 0,
-              y: typeof urlObj.y === 'number' ? urlObj.y : 0
+              resolution: isValidUrlResolution(urlObj.resolution) ? urlObj.resolution : '1080p',
+              scale: typeof urlObj.scale === 'number' ? clampUrlScale(urlObj.scale) : 1,
+              x: typeof urlObj.x === 'number' ? clampUrlOffset(urlObj.x) : 0,
+              y: typeof urlObj.y === 'number' ? clampUrlOffset(urlObj.y) : 0
             });
           }
         }

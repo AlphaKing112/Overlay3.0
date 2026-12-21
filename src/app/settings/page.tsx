@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { authenticatedFetch } from '@/lib/client-auth';
-import { OverlaySettings, DEFAULT_OVERLAY_SETTINGS } from '@/types/settings';
+import { OverlaySettings, DEFAULT_OVERLAY_SETTINGS, type UrlItem } from '@/types/settings';
 import { API_KEYS } from '@/utils/overlay-constants';
 import { AdminShell, CollapsibleSection, type AdminNavCategory, type AdminNavSection } from '@/components/AdminShell';
 import { OverlayPreviewModal } from '@/components/OverlayPreviewModal';
@@ -247,6 +247,14 @@ export default function SettingsConfigPage() {
     setSettings(mergedSettings);
     latestMergedSettingsRef.current = mergedSettings;
 
+    if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
+      try {
+        const bc = new BroadcastChannel('overlay_settings_sync');
+        bc.postMessage(mergedSettings);
+        bc.close();
+      } catch {}
+    }
+
     if (saveTimeoutRef.current) {
       clearTimeout(saveTimeoutRef.current);
     }
@@ -294,6 +302,24 @@ export default function SettingsConfigPage() {
       saveTimeoutRef.current = setTimeout(executeSave, mergedSettings.saveDebounceDelay || 300);
     }
   }, [settings, router]);
+
+  const handlePreviewUrlsChange = useCallback((nextUrls: UrlItem[], commit: boolean) => {
+    if (commit) {
+      handleSettingsChange({ urls: nextUrls });
+      return;
+    }
+    const base = latestMergedSettingsRef.current || settings;
+    const merged = { ...base, urls: nextUrls };
+    setSettings(merged);
+    latestMergedSettingsRef.current = merged;
+    if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
+      try {
+        const bc = new BroadcastChannel('overlay_settings_sync');
+        bc.postMessage(merged);
+        bc.close();
+      } catch {}
+    }
+  }, [handleSettingsChange, settings]);
 
   // Test Discord Pic Webhook
   const handleTestPicWebhook = async () => {
@@ -2153,6 +2179,8 @@ export default function SettingsConfigPage() {
       <OverlayPreviewModal
         isOpen={showOverlayPreview}
         onClose={() => setShowOverlayPreview(false)}
+        urls={settings.urls}
+        onUpdateUrls={handlePreviewUrlsChange}
       />
     </div>
   );

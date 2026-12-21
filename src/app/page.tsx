@@ -16,6 +16,7 @@ import { CountdownTimer } from '@/components/CountdownTimer';
 import { AdminShell, CollapsibleSection, type AdminNavCategory, type AdminNavSection } from '@/components/AdminShell';
 import { AdminHeaderPill, AdminSubcard, ToggleSwitchRow, ScaleSliderBox, PositionDPadBox } from '@/components/AdminSectionUI';
 import { OverlayPreviewModal } from '@/components/OverlayPreviewModal';
+import { URL_RESOLUTION_OPTIONS, normalizeCustomUrl, shouldSuggestEmbedType, type UrlResolution } from '@/utils/url-utils';
 import { formatSecondsClock, formatAddedTimeText, getCountdownDisplaySeconds, computeDonationAddedSeconds } from '@/lib/countdown-helper';
 import type { CountdownAddEvent, CountdownColor, CountdownDesign, CountdownPosition, CountdownDonoRateMode } from '@/types/settings';
 import {
@@ -502,12 +503,13 @@ export default function AdminPage() {
   const [urlLabelInput, setUrlLabelInput] = useState('');
   const [urlAddressInput, setUrlAddressInput] = useState('');
   const [urlTypeInput, setUrlTypeInput] = useState<'text' | 'embed'>('text');
-  const [urlResolutionInput, setUrlResolutionInput] = useState<'800x600' | '720p' | '1080p'>('1080p');
+  const [urlResolutionInput, setUrlResolutionInput] = useState<UrlResolution>('1080p');
 
   // URL editing state
   const [editingUrlId, setEditingUrlId] = useState<string | null>(null);
   const [editingUrlLabel, setEditingUrlLabel] = useState('');
   const [editingUrlAddress, setEditingUrlAddress] = useState('');
+  const [editingUrlType, setEditingUrlType] = useState<'text' | 'embed'>('text');
 
   // Donation Goal input state
   const [newGoalName, setNewGoalName] = useState('');
@@ -1032,6 +1034,26 @@ export default function AdminPage() {
       saveTimeoutRef.current = setTimeout(executeSave, 300);
     }
   }, [settings, router]);
+
+  // High-frequency 60fps pointer preview updates during Preview modal drag/resize; commits once on release
+  const handlePreviewUrlsChange = useCallback((nextUrls: UrlItem[], commit: boolean) => {
+    if (commit) {
+      handleSettingsChange({ urls: nextUrls });
+      return;
+    }
+    const base = settingsRef.current || settings;
+    const merged = { ...base, urls: nextUrls };
+    setSettings(merged);
+    settingsRef.current = merged;
+    latestMergedSettingsRef.current = merged;
+    if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
+      try {
+        const bc = new BroadcastChannel('overlay_settings_sync');
+        bc.postMessage(merged);
+        bc.close();
+      } catch {}
+    }
+  }, [handleSettingsChange, settings]);
 
   useEffect(() => {
     if (activeCoordFieldRef.current !== 'destLat') {
@@ -6917,7 +6939,22 @@ export default function AdminPage() {
             onToggle={() => toggleSection('urls')}
           >
             <div className="ltw-stack">
-              <AdminSubcard title="➕ Add Link or Browser Embed">
+              <AdminSubcard
+                title="➕ Add Link or Browser Embed"
+                badge={
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-small"
+                    onClick={() => setShowOverlayPreview(true)}
+                    style={{ whiteSpace: 'nowrap' }}
+                  >
+                    👁️ Drag &amp; Resize in Preview
+                  </button>
+                }
+              >
+              <p className="ltw-desc" style={{ marginBottom: '10px' }}>
+                Links show in the bottom-left box unless dragged; Embeds render browser widgets at their chosen resolution.
+              </p>
               <div className="url-input-group">
                 <div className="url-input-col type-col">
                   <label className="input-label" style={{ fontSize: '0.8em' }}>Type</label>
@@ -6931,19 +6968,21 @@ export default function AdminPage() {
                     <option value="embed">Embed (Browser Source)</option>
                   </select>
                 </div>
-                <div className="url-input-col res-col" style={{ flex: 1, minWidth: '110px' }}>
-                  <label className="input-label" style={{ fontSize: '0.8em' }}>Resolution</label>
-                  <select
-                    className="text-input"
-                    value={urlResolutionInput}
-                    onChange={(e) => setUrlResolutionInput(e.target.value as '800x600' | '720p' | '1080p')}
-                    style={{ width: '100%' }}
-                  >
-                    <option value="1080p">1080p (1920x1080)</option>
-                    <option value="720p">720p (1280x720)</option>
-                    <option value="800x600">800x600 (800x600)</option>
-                  </select>
-                </div>
+                {urlTypeInput === 'embed' && (
+                  <div className="url-input-col res-col" style={{ flex: 1, minWidth: '130px' }}>
+                    <label className="input-label" style={{ fontSize: '0.8em' }}>Resolution</label>
+                    <select
+                      className="text-input"
+                      value={urlResolutionInput}
+                      onChange={(e) => setUrlResolutionInput(e.target.value as UrlResolution)}
+                      style={{ width: '100%' }}
+                    >
+                      {URL_RESOLUTION_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>{opt.label}</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
                 <div className="url-input-col label-col">
                   <label className="input-label" style={{ fontSize: '0.8em' }}>Label</label>
                   <input
@@ -6965,12 +7004,7 @@ export default function AdminPage() {
                     onChange={(e) => {
                       const val = e.target.value;
                       setUrlAddressInput(val);
-                      const lowerVal = val.toLowerCase();
-                      if ((lowerVal.includes('widget') ||
-                        lowerVal.includes('overlay') ||
-                        lowerVal.includes('alert') ||
-                        lowerVal.includes('embed')) &&
-                        urlTypeInput === 'text') {
+                      if (shouldSuggestEmbedType(val) && urlTypeInput === 'text') {
                         setUrlTypeInput('embed');
                       }
                     }}
@@ -6981,23 +7015,20 @@ export default function AdminPage() {
                   className="btn btn-primary btn-small url-add-btn"
                   onClick={() => {
                     if (urlLabelInput.trim() && urlAddressInput.trim()) {
-                      let finalUrl = urlAddressInput.trim();
-
-                      if ((finalUrl.includes('youtube.com/watch') || finalUrl.includes('youtu.be/')) && !finalUrl.includes('/embed/')) {
-                        const videoId = finalUrl.match(/(?:v=|youtu\.be\/)([\w-]+)/)?.[1];
-                        if (videoId) {
-                          finalUrl = `https://www.youtube.com/embed/${videoId}?autoplay=1`;
-                          if (urlTypeInput === 'text') setUrlTypeInput('embed');
-                        }
+                      const normalized = normalizeCustomUrl(urlAddressInput, urlTypeInput);
+                      if (!normalized.isSafe || !normalized.url) {
+                        setToast({ type: 'error', message: 'Please enter a valid http:// or https:// URL.' });
+                        setTimeout(() => setToast(null), 3000);
+                        return;
                       }
 
                       const newUrl: UrlItem = {
                         id: Date.now().toString(),
                         label: urlLabelInput.trim(),
-                        url: finalUrl,
+                        url: normalized.url,
                         active: true,
-                        type: urlTypeInput,
-                        resolution: urlResolutionInput,
+                        type: normalized.type,
+                        resolution: normalized.type === 'embed' ? urlResolutionInput : '1080p',
                         scale: 1,
                         x: 0,
                         y: 0
@@ -7023,6 +7054,18 @@ export default function AdminPage() {
                       {editingUrlId === urlItem.id ? (
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', width: '100%', padding: '4px 0' }}>
                           <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                            <div style={{ flex: '0 1 150px', minWidth: '120px' }}>
+                              <label className="input-label" style={{ fontSize: '0.75em' }}>Type</label>
+                              <select
+                                className="text-input"
+                                value={editingUrlType}
+                                onChange={(e) => setEditingUrlType(e.target.value as 'text' | 'embed')}
+                                style={{ width: '100%', padding: '6px 8px', fontSize: '0.85em' }}
+                              >
+                                <option value="text">Link (Text)</option>
+                                <option value="embed">Embed</option>
+                              </select>
+                            </div>
                             <div style={{ flex: 1, minWidth: '120px' }}>
                               <label className="input-label" style={{ fontSize: '0.75em' }}>Label</label>
                               <input
@@ -7056,8 +7099,21 @@ export default function AdminPage() {
                               className="btn btn-primary btn-small"
                               onClick={() => {
                                 if (editingUrlLabel.trim() && editingUrlAddress.trim()) {
+                                  const normalized = normalizeCustomUrl(editingUrlAddress, editingUrlType);
+                                  if (!normalized.isSafe || !normalized.url) {
+                                    setToast({ type: 'error', message: 'Please enter a valid http:// or https:// URL.' });
+                                    setTimeout(() => setToast(null), 3000);
+                                    return;
+                                  }
                                   const updatedUrls = settings.urls!.map(u =>
-                                    u.id === urlItem.id ? { ...u, label: editingUrlLabel.trim(), url: editingUrlAddress.trim() } : u
+                                    u.id === urlItem.id
+                                      ? {
+                                          ...u,
+                                          label: editingUrlLabel.trim(),
+                                          url: normalized.url,
+                                          type: normalized.type,
+                                        }
+                                      : u
                                   );
                                   handleSettingsChange({ urls: updatedUrls });
                                   setEditingUrlId(null);
@@ -7091,9 +7147,11 @@ export default function AdminPage() {
                               <span className={`url-item-badge ${(urlItem.type || 'text') === 'embed' ? 'embed' : 'text'}`}>
                                 {(urlItem.type || 'text') === 'embed' ? 'EMBED' : 'TEXT'}
                               </span>
-                              <span style={{ fontSize: '0.7em', padding: '2px 6px', borderRadius: '4px', background: 'rgba(255,255,255,0.1)', color: '#94a3b8' }}>
-                                {urlItem.resolution || '1080p'}
-                              </span>
+                              {(urlItem.type || 'text') === 'embed' && (
+                                <span style={{ fontSize: '0.7em', padding: '2px 6px', borderRadius: '4px', background: 'rgba(255,255,255,0.1)', color: '#94a3b8' }}>
+                                  {urlItem.resolution || '1080p'}
+                                </span>
+                              )}
                             </div>
                             <span className="url-item-link-text">{urlItem.url}</span>
                           </div>
@@ -7105,6 +7163,7 @@ export default function AdminPage() {
                                 setEditingUrlId(urlItem.id);
                                 setEditingUrlLabel(urlItem.label);
                                 setEditingUrlAddress(urlItem.url);
+                                setEditingUrlType(urlItem.type || 'text');
                               }}
                               title="Edit Link"
                             >
@@ -7124,30 +7183,31 @@ export default function AdminPage() {
                         </div>
                       )}
 
-                      {/* Controls for Resolution, Scale and Position */}
+                      {/* Controls for Resolution (Embed only), Scale and Position */}
                       <div className="url-controls-container">
-                        {/* Resolution Control */}
-                        <div className="url-control-col">
-                          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
-                            <label style={{ fontSize: '0.75em', opacity: 0.8 }}>Resolution</label>
+                        {(urlItem.type || 'text') === 'embed' && (
+                          <div className="url-control-col">
+                            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
+                              <label style={{ fontSize: '0.75em', opacity: 0.8 }}>Resolution</label>
+                            </div>
+                            <select
+                              className="text-input"
+                              value={urlItem.resolution || '1080p'}
+                              onChange={(e) => {
+                                const val = e.target.value as UrlResolution;
+                                const updatedUrls = settings.urls!.map(u =>
+                                  u.id === urlItem.id ? { ...u, resolution: val } : u
+                                );
+                                handleSettingsChange({ urls: updatedUrls });
+                              }}
+                              style={{ width: '100%', padding: '4px 8px', fontSize: '0.8em' }}
+                            >
+                              {URL_RESOLUTION_OPTIONS.map((opt) => (
+                                <option key={opt.value} value={opt.value}>{opt.label}</option>
+                              ))}
+                            </select>
                           </div>
-                          <select
-                            className="text-input"
-                            value={urlItem.resolution || '1080p'}
-                            onChange={(e) => {
-                              const val = e.target.value as '800x600' | '720p' | '1080p';
-                              const updatedUrls = settings.urls!.map(u =>
-                                u.id === urlItem.id ? { ...u, resolution: val } : u
-                              );
-                              handleSettingsChange({ urls: updatedUrls });
-                            }}
-                            style={{ width: '100%', padding: '4px 8px', fontSize: '0.8em' }}
-                          >
-                            <option value="1080p">1080p (1920x1080)</option>
-                            <option value="720p">720p (1280x720)</option>
-                            <option value="800x600">800x600 (800x600)</option>
-                          </select>
-                        </div>
+                        )}
 
                         {/* Scale Control */}
                         <div className="url-control-col">
@@ -7158,8 +7218,8 @@ export default function AdminPage() {
                           <input
                             type="range"
                             min="0.1"
-                            max="2.0"
-                            step="0.1"
+                            max="2.5"
+                            step="0.05"
                             value={urlItem.scale || 1}
                             onChange={(e) => {
                               const val = parseFloat(e.target.value);
@@ -7172,9 +7232,29 @@ export default function AdminPage() {
                           />
                         </div>
 
-                        {/* Position Controls (D-Pad) */}
+                        {/* Position Controls (D-Pad + Reset) */}
                         <div className="url-control-col" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px' }}>
-                          <label style={{ fontSize: '0.75em', opacity: 0.8, marginBottom: '2px' }}>Position ({urlItem.x || 0}, {urlItem.y || 0})</label>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '2px' }}>
+                            <label style={{ fontSize: '0.75em', opacity: 0.8 }}>
+                              Position ({urlItem.x || 0}, {urlItem.y || 0})
+                            </label>
+                            {((urlItem.x || 0) !== 0 || (urlItem.y || 0) !== 0 || (urlItem.scale ?? 1) !== 1) && (
+                              <button
+                                type="button"
+                                className="btn btn-secondary btn-small"
+                                style={{ padding: '1px 6px', fontSize: '0.7em' }}
+                                onClick={() => {
+                                  const updatedUrls = settings.urls!.map(u =>
+                                    u.id === urlItem.id ? { ...u, x: 0, y: 0, scale: 1 } : u
+                                  );
+                                  handleSettingsChange({ urls: updatedUrls });
+                                }}
+                                title="Reset position & 100% scale"
+                              >
+                                ↺ Reset
+                              </button>
+                            )}
+                          </div>
 
                           <button
                             className="btn btn-secondary btn-small"
@@ -7249,6 +7329,8 @@ export default function AdminPage() {
       <OverlayPreviewModal
         isOpen={showOverlayPreview}
         onClose={() => setShowOverlayPreview(false)}
+        urls={settings.urls}
+        onUpdateUrls={handlePreviewUrlsChange}
       />
     </div>
   );

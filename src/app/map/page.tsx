@@ -441,7 +441,7 @@ function FullMapContent() {
     let bc: BroadcastChannel | null = null;
     if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
       try {
-        bc = new BroadcastChannel('overlay-settings-channel');
+        bc = new BroadcastChannel('overlay_settings_sync');
         bc.onmessage = (event) => {
           if (event.data && typeof event.data === 'object' && isActive) {
             setSettings(prev => ({ ...DEFAULT_OVERLAY_SETTINGS, ...prev, ...event.data }));

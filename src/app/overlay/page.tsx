@@ -55,6 +55,7 @@ import { distanceInMeters, calculateDistanceProgress } from '@/utils/location-ut
 import { fetchWeatherAndTimezoneFromOpenWeatherMap, fetchLocationFromLocationIQ, fetchBitrateStats, type SunriseSunsetData, type WeatherData } from '@/utils/api-utils';
 import { buildWeatherWarnings } from '@/utils/weather-warnings';
 import { formatLocation, formatCountryName, type LocationData } from '@/utils/location-utils';
+import { getUrlDimensions, prepareEmbedIframeUrl, isSafeCustomUrl } from '@/utils/url-utils';
 import { checkRateLimit } from '@/utils/rate-limiting';
 import {
   createLocationWithCountryFallback,
@@ -119,30 +120,23 @@ const LocationFlag = ({ countryCode }: { countryCode: string }) => {
   );
 };
 
-// Component for embedded URLs - Simplified for maximum compatibility
+// Component for embedded URLs - Supports presets, safe URL check, and Twitch embed parent auto-injection
 const EmbedUrl = ({ url }: { url: any }) => {
-  const getDimensions = () => {
-    switch (url.resolution) {
-      case '800x600':
-        return { width: '800px', height: '600px' };
-      case '720p':
-        return { width: '1280px', height: '720px' };
-      case '1080p':
-      default:
-        return { width: '1920px', height: '1080px' };
-    }
-  };
-  const { width, height } = getDimensions();
+  const { width, height } = getUrlDimensions(url.resolution);
+  const hostname = typeof window !== 'undefined' ? window.location.hostname : '';
+  const safeSrc = prepareEmbedIframeUrl(typeof url.url === 'string' ? url.url : '', hostname);
+
+  if (!safeSrc) return null;
 
   return (
     <iframe
-      src={url.url}
+      src={safeSrc}
       style={{
         position: 'absolute',
         top: `${url.y || 0}px`,
         left: `${url.x || 0}px`,
-        width,
-        height,
+        width: `${width}px`,
+        height: `${height}px`,
         border: 'none',
         pointerEvents: 'none', // Allow click-through to underlying elements/game
         zIndex: 999,
@@ -156,7 +150,7 @@ const EmbedUrl = ({ url }: { url: any }) => {
       scrolling="no"
       sandbox="allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox allow-presentation allow-same-origin allow-scripts"
       loading="eager"
-      referrerPolicy="origin"
+      referrerPolicy="no-referrer-when-downgrade"
     />
   );
 };
@@ -6174,18 +6168,56 @@ function OverlayPage() {
         )}
 
         {/* Bottom Left Panel (URLs) */}
-        {settings.urls && settings.urls.filter(u => u.active && (!u.type || u.type === 'text')).length > 0 && (
-          <div className="bottom-left">
-            <div className={`overlay-box ${!settings.showBackground ? 'no-background' : ''}`}>
-              {settings.urls.filter(u => u.active && (!u.type || u.type === 'text')).map(url => (
-                <div key={url.id} className="url-item">
-                  <div className="url-label">{url.label}</div>
-                  <div className="url-address">{url.url}</div>
+        {(() => {
+          const activeTextUrls = (settings.urls || []).filter(
+            (u) => u.active && (!u.type || u.type === 'text') && isSafeCustomUrl(u.url || '')
+          );
+          const stackedTextUrls = activeTextUrls.filter(
+            (u) => (u.x || 0) === 0 && (u.y || 0) === 0 && (u.scale ?? 1) === 1
+          );
+          const positionedTextUrls = activeTextUrls.filter(
+            (u) => (u.x || 0) !== 0 || (u.y || 0) !== 0 || (u.scale ?? 1) !== 1
+          );
+
+          return (
+            <>
+              {stackedTextUrls.length > 0 && (
+                <div className="bottom-left">
+                  <div className={`overlay-box ${!settings.showBackground ? 'no-background' : ''}`}>
+                    {stackedTextUrls.map((url) => (
+                      <div key={url.id} className="url-item">
+                        <div className="url-label">{url.label}</div>
+                        <div className="url-address">{url.url}</div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {positionedTextUrls.map((url) => (
+                <div
+                  key={url.id}
+                  className={`overlay-box ${!settings.showBackground ? 'no-background' : ''}`}
+                  style={{
+                    position: 'absolute',
+                    left: `${10 + (url.x || 0)}px`,
+                    bottom: `${10 - (url.y || 0)}px`,
+                    transform: `scale(${url.scale ?? 1})`,
+                    transformOrigin: 'bottom left',
+                    zIndex: 998,
+                    maxWidth: '460px',
+                    pointerEvents: 'none',
+                  }}
+                >
+                  <div className="url-item">
+                    <div className="url-label">{url.label}</div>
+                    <div className="url-address">{url.url}</div>
+                  </div>
                 </div>
               ))}
-            </div>
-          </div>
-        )}
+            </>
+          );
+        })()}
 
         {/* Embedded Browser Sources (Full Screen / Absolute) */}
         {
