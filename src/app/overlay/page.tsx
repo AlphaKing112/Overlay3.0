@@ -5293,9 +5293,17 @@ function OverlayPage() {
       setTimezone((prev) => prev || Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/New_York');
     }
 
+    const isTouchOrMobile =
+      typeof window !== 'undefined' &&
+      (window.innerWidth <= 1024 || window.matchMedia?.('(pointer: coarse)')?.matches);
+
+    if (previewFlag && isTouchOrMobile) {
+      document.body.classList.add('overlay-preview-mobile');
+    }
+
     const updateMobileCanvasFit = () => {
-      const vw = window.visualViewport?.width || window.innerWidth;
-      const vh = window.visualViewport?.height || window.innerHeight;
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
       const isInIframe = window.self !== window.top;
       const isObs = typeof (window as unknown as { obsstudio?: unknown }).obsstudio !== 'undefined';
 
@@ -5322,7 +5330,6 @@ function OverlayPage() {
     updateMobileCanvasFit();
     window.addEventListener('resize', updateMobileCanvasFit);
     window.addEventListener('orientationchange', updateMobileCanvasFit);
-    window.visualViewport?.addEventListener('resize', updateMobileCanvasFit);
 
     const fadeInTimer = setTimeout(() => {
       setOverlayVisible(true);
@@ -5330,9 +5337,9 @@ function OverlayPage() {
 
     return () => {
       clearTimeout(fadeInTimer);
+      document.body.classList.remove('overlay-preview-mobile');
       window.removeEventListener('resize', updateMobileCanvasFit);
       window.removeEventListener('orientationchange', updateMobileCanvasFit);
-      window.visualViewport?.removeEventListener('resize', updateMobileCanvasFit);
     };
   }, []); // Run once on mount
 
