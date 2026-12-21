@@ -14,6 +14,7 @@ import { parseCoordinateString, distanceInMeters, calculateDistanceProgress } fr
 import { DistanceTracker } from '@/components/DistanceTracker';
 import { CountdownTimer } from '@/components/CountdownTimer';
 import { AdminShell, CollapsibleSection, type AdminNavCategory, type AdminNavSection } from '@/components/AdminShell';
+import { AdminHeaderPill, AdminSubcard, ToggleSwitchRow, ScaleSliderBox, PositionDPadBox } from '@/components/AdminSectionUI';
 import { formatSecondsClock, formatAddedTimeText, getCountdownDisplaySeconds, computeDonationAddedSeconds } from '@/lib/countdown-helper';
 import type { CountdownAddEvent, CountdownColor, CountdownDesign, CountdownPosition, CountdownDonoRateMode } from '@/types/settings';
 import {
@@ -36,6 +37,146 @@ declare global {
     };
   }
 }
+
+const GLOBAL_FONT_OPTIONS: {
+  value: string;
+  label: string;
+  tag: string;
+  sample: string;
+  fontFamily: string;
+}[] = [
+  { value: 'default', label: 'Montserrat', tag: 'Default', sample: 'Aa 12:45 NYC', fontFamily: "'Montserrat', sans-serif" },
+  { value: 'inter', label: 'Inter', tag: 'Clean', sample: 'Aa 12:45 NYC', fontFamily: "'Inter', sans-serif" },
+  { value: 'poppins', label: 'Poppins', tag: 'Modern', sample: 'Aa 12:45 NYC', fontFamily: "'Poppins', sans-serif" },
+  { value: 'space-grotesk', label: 'Space Grotesk', tag: 'Tech', sample: 'Aa 12:45 NYC', fontFamily: "'Space Grotesk', sans-serif" },
+  { value: 'rajdhani', label: 'Rajdhani', tag: 'HUD', sample: 'Aa 12:45 NYC', fontFamily: "'Rajdhani', sans-serif" },
+  { value: 'orbitron', label: 'Orbitron', tag: 'Sci-Fi', sample: 'Aa 12:45 NYC', fontFamily: "'Orbitron', sans-serif" },
+  { value: 'teko', label: 'Teko', tag: 'Tall', sample: 'Aa 12:45 NYC', fontFamily: "'Teko', sans-serif" },
+  { value: 'bebas', label: 'Bebas Neue', tag: 'Headline', sample: 'Aa 12:45 NYC', fontFamily: "'Bebas Neue', sans-serif" },
+  { value: 'oswald', label: 'Oswald', tag: 'Sharp', sample: 'Aa 12:45 NYC', fontFamily: "'Oswald', sans-serif" },
+  { value: 'anton', label: 'Anton', tag: 'Impact', sample: 'Aa 12:45 NYC', fontFamily: "'Anton', sans-serif" },
+  { value: 'russo', label: 'Russo One', tag: 'Esport', sample: 'Aa 12:45 NYC', fontFamily: "'Russo One', sans-serif" },
+  { value: 'righteous', label: 'Righteous', tag: 'Rounded', sample: 'Aa 12:45 NYC', fontFamily: "'Righteous', cursive" },
+  { value: 'bangers', label: 'Bangers', tag: 'Comic', sample: 'Aa 12:45 NYC', fontFamily: "'Bangers', cursive" },
+  { value: 'marker', label: 'Permanent Marker', tag: 'Street', sample: 'Aa 12:45 NYC', fontFamily: "'Permanent Marker', cursive" },
+  { value: 'courier', label: 'Courier Prime', tag: 'Mono', sample: 'Aa 12:45 NYC', fontFamily: "'Courier Prime', monospace" },
+  { value: 'comic', label: 'Comic Neue', tag: 'Playful', sample: 'Aa 12:45 NYC', fontFamily: "'Comic Neue', cursive" },
+];
+
+const GLOBAL_THEME_OPTIONS: {
+  value: string;
+  label: string;
+  desc: string;
+  previewStyle: React.CSSProperties;
+}[] = [
+  {
+    value: 'default',
+    label: 'Modern Obsidian',
+    desc: 'Frosted dark glass for any IRL scene',
+    previewStyle: {
+      background: 'rgba(15, 23, 42, 0.85)',
+      border: '1px solid rgba(255, 255, 255, 0.16)',
+      color: '#f8fafc',
+    },
+  },
+  {
+    value: 'tactical',
+    label: 'Tactical HUD',
+    desc: 'Dark slate panel with emerald trim',
+    previewStyle: {
+      background: 'linear-gradient(160deg, rgba(15, 23, 42, 0.94), rgba(17, 24, 39, 0.94))',
+      border: '1.5px solid rgba(16, 185, 129, 0.65)',
+      color: '#ecfdf5',
+    },
+  },
+  {
+    value: 'neon',
+    label: 'Neon Cyberpunk',
+    desc: 'Luminous cyan glow & electric border',
+    previewStyle: {
+      background: 'linear-gradient(135deg, rgba(2, 16, 32, 0.92), rgba(6, 28, 48, 0.92))',
+      border: '1.5px solid rgba(34, 211, 238, 0.85)',
+      boxShadow: '0 0 10px rgba(34, 211, 238, 0.35)',
+      color: '#ecfeff',
+    },
+  },
+  {
+    value: 'crimson',
+    label: 'Crimson Esport',
+    desc: 'Carbon dark with razor red broadcast bar',
+    previewStyle: {
+      background: 'linear-gradient(145deg, rgba(24, 12, 18, 0.94), rgba(36, 14, 22, 0.92))',
+      border: '1.5px solid rgba(239, 68, 68, 0.72)',
+      borderLeft: '4px solid #ef4444',
+      color: '#fef2f2',
+    },
+  },
+  {
+    value: 'sunset',
+    label: 'Sunset Synth',
+    desc: 'Dusk violet-amber gradient & warm trim',
+    previewStyle: {
+      background: 'linear-gradient(135deg, rgba(49, 16, 47, 0.9), rgba(30, 27, 75, 0.92))',
+      border: '1.5px solid rgba(251, 146, 60, 0.7)',
+      color: '#fff7ed',
+    },
+  },
+  {
+    value: 'gold',
+    label: 'Prestige Gold',
+    desc: 'Dark charcoal with champagne gold glow',
+    previewStyle: {
+      background: 'linear-gradient(145deg, rgba(22, 20, 12, 0.92), rgba(32, 28, 16, 0.9))',
+      border: '1.5px solid rgba(251, 191, 36, 0.72)',
+      color: '#fefce8',
+    },
+  },
+  {
+    value: 'frost',
+    label: 'Frost White',
+    desc: 'Daytime frosted ice glass & dark ink',
+    previewStyle: {
+      background: 'rgba(241, 245, 249, 0.92)',
+      border: '1.5px solid #ffffff',
+      color: '#0f172a',
+    },
+  },
+  {
+    value: 'retro',
+    label: 'Retro Arcade',
+    desc: 'Synthwave magenta/cyan 80s offset frame',
+    previewStyle: {
+      background: '#100c18',
+      border: '2px solid #f43f9e',
+      boxShadow: '3px 3px 0 #22d3ee',
+      borderRadius: '4px',
+      color: '#fdf4ff',
+    },
+  },
+  {
+    value: 'bold',
+    label: 'Bold Hazard',
+    desc: 'Heavy striped carbon & caution gold border',
+    previewStyle: {
+      background: 'repeating-linear-gradient(45deg, #111, #111 6px, #1e1e1e 6px, #1e1e1e 12px)',
+      border: '2px solid #facc15',
+      borderRadius: '4px',
+      color: '#ffffff',
+    },
+  },
+  {
+    value: 'impact',
+    label: 'Comic Pop',
+    desc: 'High-contrast white card & thick black ink',
+    previewStyle: {
+      background: '#ffffff',
+      border: '2.5px solid #000000',
+      boxShadow: '3px 3px 0 #000000',
+      borderRadius: '4px',
+      color: '#000000',
+    },
+  },
+];
 
 export default function AdminPage() {
   const router = useRouter();
@@ -1925,41 +2066,83 @@ export default function AdminPage() {
             title="Global Styling & Fonts"
             icon="🎨"
             hidden={!isSectionVisible('global')}
+            headerRight={(() => {
+              const activeFont = GLOBAL_FONT_OPTIONS.find((f) => f.value === (settings.globalFont || 'default'))?.label || 'Montserrat';
+              const activeTheme = GLOBAL_THEME_OPTIONS.find((t) => t.value === (settings.globalTheme || 'default'))?.label || 'Modern Obsidian';
+              return <AdminHeaderPill active label={`${activeFont} · ${activeTheme}`} />;
+            })()}
             isCollapsed={isSectionCollapsed('global')}
             onToggle={() => toggleSection('global')}
           >
-            <div className="setting-group">
-              <label className="group-label">Global Font</label>
-              <RadioGroup
-                value={settings.globalFont || 'default'}
-                onChange={(value) => handleSettingsChange({ globalFont: value as string })}
-                options={[
-                  { value: 'default', label: 'Montserrat (Default)', icon: 'Aa' },
-                  { value: 'inter', label: 'Inter (Clean)', icon: 'Aa' },
-                  { value: 'teko', label: 'Teko (Condensed)', icon: 'Aa' },
-                  { value: 'bangers', label: 'Bangers (Comic)', icon: 'Aa' },
-                  { value: 'courier', label: 'Courier New (Retro)', icon: 'Aa' },
-                  { value: 'comic', label: 'Comic Sans', icon: 'Aa' },
-                ]}
-              />
-            </div>
+            <div className="ltw-stack">
+              <AdminSubcard
+                title="🔤 Overlay Typography (Global Font)"
+                badge={GLOBAL_FONT_OPTIONS.find((f) => f.value === (settings.globalFont || 'default'))?.label || 'Montserrat'}
+              >
+                <div className="ltw-row-desc" style={{ marginTop: 0 }}>
+                  Applies across Time, Date, Location, Weather, Speed, and main overlay readouts.
+                </div>
+                <div className="font-swatch-grid" role="radiogroup" aria-label="Global Font">
+                  {GLOBAL_FONT_OPTIONS.map((font) => {
+                    const isSelected = (settings.globalFont || 'default') === font.value;
+                    return (
+                      <button
+                        key={font.value}
+                        type="button"
+                        role="radio"
+                        aria-checked={isSelected}
+                        className={`font-swatch-card ${isSelected ? 'active' : ''}`}
+                        onClick={() => handleSettingsChange({ globalFont: font.value })}
+                      >
+                        <span className="font-swatch-sample" style={{ fontFamily: font.fontFamily }}>
+                          {font.sample}
+                        </span>
+                        <div className="font-swatch-meta">
+                          <span className="font-swatch-name">{font.label}</span>
+                          <span className="font-swatch-tag">{font.tag}</span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </AdminSubcard>
 
-            <div className="setting-group" style={{ marginTop: '20px' }}>
-              <label className="group-label">Global Theme Style (Affects main overlay boxes)</label>
-              <div className="select-container">
-                <select
-                  className="theme-select"
-                  value={settings.globalTheme || 'default'}
-                  onChange={(e) => handleSettingsChange({ globalTheme: e.target.value })}
-                >
-                  <option value="default">Modern Clean (Default)</option>
-                  <option value="neon">Neon Cyberpunk</option>
-                  <option value="retro">Retro Arcade</option>
-                  <option value="bold">Bold Striped</option>
-                  <option value="impact">Comic Impact</option>
-                </select>
-                <div className="select-arrow">▼</div>
-              </div>
+              <AdminSubcard
+                title="✨ Overlay Box Design (Global Theme)"
+                badge={GLOBAL_THEME_OPTIONS.find((t) => t.value === (settings.globalTheme || 'default'))?.label || 'Modern Obsidian'}
+              >
+                <div className="ltw-row-desc" style={{ marginTop: 0 }}>
+                  Pick the visual card design used on your main overlay containers (ignored when Background Box is disabled).
+                </div>
+                <div className="theme-swatch-grid" role="radiogroup" aria-label="Global Theme Design">
+                  {GLOBAL_THEME_OPTIONS.map((theme) => {
+                    const isSelected = (settings.globalTheme || 'default') === theme.value;
+                    const activeFontFamily = GLOBAL_FONT_OPTIONS.find((f) => f.value === (settings.globalFont || 'default'))?.fontFamily;
+                    return (
+                      <button
+                        key={theme.value}
+                        type="button"
+                        role="radio"
+                        aria-checked={isSelected}
+                        className={`theme-swatch-card ${isSelected ? 'active' : ''}`}
+                        onClick={() => handleSettingsChange({ globalTheme: theme.value })}
+                      >
+                        <div
+                          className="theme-mini-preview"
+                          style={{ ...theme.previewStyle, fontFamily: activeFontFamily }}
+                        >
+                          <span>12:45</span>
+                          <span style={{ opacity: 0.85 }}>NYC · 72°F</span>
+                        </div>
+                        <div>
+                          <div className="theme-swatch-title">{theme.label}</div>
+                          <div className="theme-swatch-desc">{theme.desc}</div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </AdminSubcard>
             </div>
           </CollapsibleSection>
 
@@ -2369,48 +2552,48 @@ export default function AdminPage() {
             title="Map"
             icon="🗺️"
             hidden={!isSectionVisible('minimap')}
+            headerRight={
+              <AdminHeaderPill
+                active={Boolean(settings.showMinimap || settings.minimapSpeedBased)}
+                label={
+                  settings.showMinimap
+                    ? 'Minimap: Always On'
+                    : settings.minimapSpeedBased
+                      ? 'Minimap: Movement'
+                      : 'Minimap: Hidden · /map Ready'
+                }
+              />
+            }
             isCollapsed={isSectionCollapsed('minimap')}
             onToggle={() => toggleSection('minimap')}
           >
-            {/* Dedicated Full Screen Map Webpage Box for OBS */}
-            <div style={{
-              background: 'linear-gradient(135deg, rgba(14, 165, 233, 0.12), rgba(15, 23, 42, 0.6))',
-              border: '1px solid rgba(56, 189, 248, 0.35)',
-              borderRadius: '12px',
-              padding: '16px',
-              marginBottom: '20px'
-            }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
-                <div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <span style={{ fontSize: '1.2em' }}>🗺️</span>
-                    <strong style={{ fontSize: '1.05em', color: '#38bdf8' }}>Full Screen Map (OBS Browser Source)</strong>
-                    <span style={{ fontSize: '0.72em', background: '#38bdf8', color: '#000', fontWeight: 'bold', padding: '2px 6px', borderRadius: '4px' }}>NEW</span>
+            <div className="ltw-stack">
+              {/* 1. Dedicated Full Screen Map Webpage Box for OBS */}
+              <div
+                className="ltw-subcard"
+                style={{
+                  background: 'linear-gradient(135deg, rgba(14, 165, 233, 0.12), rgba(15, 23, 42, 0.65))',
+                  borderColor: 'rgba(56, 189, 248, 0.3)',
+                }}
+              >
+                <div className="ltw-subcard-header">
+                  <div>
+                    <h4 className="ltw-subcard-title" style={{ color: '#38bdf8' }}>
+                      🗺️ Full Screen Map (OBS Browser Source)
+                    </h4>
+                    <div className="ltw-row-desc">
+                      Dedicated realtime GPS map page for OBS Browser Source.
+                    </div>
                   </div>
-                  <div style={{ fontSize: '0.82em', color: 'var(--text-secondary)', marginTop: '4px' }}>
-                    A dedicated realtime GPS map webpage you can paste directly as a Browser Source in OBS Studio.
-                  </div>
-                </div>
-                <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
-                  {/* Format Selector Dropdown */}
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <label style={{ fontSize: '0.82em', fontWeight: 'bold', color: '#94a3b8' }}>Format:</label>
+                  <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
                     <select
                       value={settings.mapFormat || '1080p'}
                       onChange={(e) => {
                         const val = e.target.value as '1080p' | '1080x1920' | 'fill';
                         handleSettingsChange({ mapFormat: val });
                       }}
-                      style={{
-                        background: 'rgba(15, 23, 42, 0.95)',
-                        color: '#38bdf8',
-                        border: '1px solid rgba(56, 189, 248, 0.4)',
-                        fontSize: '0.82em',
-                        padding: '5px 8px',
-                        borderRadius: '6px',
-                        fontWeight: 'bold',
-                        cursor: 'pointer'
-                      }}
+                      className="text-input"
+                      style={{ fontSize: '0.82em', color: '#38bdf8', borderColor: 'rgba(56, 189, 248, 0.4)' }}
                     >
                       <option value="1080p">🖥️ 1080p Horizontal (1920x1080)</option>
                       <option value="720p">📺 720p Horizontal (1280x720)</option>
@@ -2418,538 +2601,332 @@ export default function AdminPage() {
                       <option value="720x1280">📱 720x1280 Vertical (9:16)</option>
                       <option value="fill">📐 Auto-Fill Window (100%)</option>
                     </select>
-                  </div>
 
-                  <button
-                    className="btn btn-secondary btn-small"
-                    onClick={() => {
-                      const fmt = settings.mapFormat || '1080p';
-                      const url = `${window.location.origin}/map${fmt !== 'fill' ? `?res=${fmt}` : ''}`;
-                      navigator.clipboard.writeText(url);
-                      const labels: Record<string, string> = {
-                        '1080p': '1080p Horizontal',
-                        '720p': '720p Horizontal',
-                        '1080x1920': '1080x1920 Vertical',
-                        '720x1280': '720x1280 Vertical',
-                        'fill': 'Full Window'
-                      };
-                      setToast({ type: 'saved', message: `📋 Full Map (${labels[fmt] || fmt}) link copied!` });
-                      setTimeout(() => setToast(null), 3000);
-                    }}
-                    style={{ background: 'rgba(56, 189, 248, 0.2)', border: '1px solid rgba(56, 189, 248, 0.4)', color: '#38bdf8', fontWeight: 'bold' }}
-                    title="Copy formatted /map URL to paste in OBS"
-                  >
-                    📋 Copy Map Link
-                  </button>
-                  <button
-                    className="btn btn-primary btn-small"
-                    onClick={() => {
-                      const fmt = settings.mapFormat || '1080p';
-                      const url = `/map${fmt !== 'fill' ? `?res=${fmt}` : ''}`;
-                      window.open(url, '_blank');
-                    }}
-                    style={{ fontWeight: 'bold' }}
-                    title="Open full map webpage in new tab"
-                  >
-                    🚀 Open Map
-                  </button>
-                </div>
-              </div>
-
-              {/* OBS Quick URL input & instructions */}
-              <div style={{ marginTop: '12px', background: 'rgba(0, 0, 0, 0.35)', padding: '10px 12px', borderRadius: '8px', border: '1px solid rgba(255, 255, 255, 0.08)' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <span style={{ fontSize: '0.8em', opacity: 0.7, whiteSpace: 'nowrap' }}>OBS Browser Source URL:</span>
-                  <input
-                    type="text"
-                    readOnly
-                    value={typeof window !== 'undefined' ? `${window.location.origin}/map${(settings.mapFormat || '1080p') !== 'fill' ? `?res=${settings.mapFormat || '1080p'}` : ''}` : `/map?res=${settings.mapFormat || '1080p'}`}
-                    onClick={(e) => (e.target as HTMLInputElement).select()}
-                    style={{
-                      flex: 1,
-                      background: 'rgba(255, 255, 255, 0.06)',
-                      border: '1px solid rgba(255, 255, 255, 0.15)',
-                      borderRadius: '6px',
-                      color: '#38bdf8',
-                      fontFamily: 'monospace',
-                      fontSize: '0.85em',
-                      padding: '5px 10px',
-                      cursor: 'pointer'
-                    }}
-                  />
-                  <button
-                    className="btn btn-secondary btn-small"
-                    onClick={() => {
-                      const fmt = settings.mapFormat || '1080p';
-                      const url = `${window.location.origin}/map${fmt !== 'fill' ? `?res=${fmt}` : ''}`;
-                      navigator.clipboard.writeText(url);
-                      const labels: Record<string, string> = {
-                        '1080p': '1080p Horizontal',
-                        '720p': '720p Horizontal',
-                        '1080x1920': '1080x1920 Vertical',
-                        '720x1280': '720x1280 Vertical',
-                        'fill': 'Full Window'
-                      };
-                      setToast({ type: 'saved', message: `📋 Full Map (${labels[fmt] || fmt}) link copied!` });
-                      setTimeout(() => setToast(null), 3000);
-                    }}
-                    style={{ padding: '5px 12px', fontSize: '0.8em' }}
-                  >
-                    Copy
-                  </button>
-                </div>
-                <div style={{ fontSize: '0.78em', color: 'rgba(255, 255, 255, 0.6)', marginTop: '8px', display: 'flex', gap: '16px', flexWrap: 'wrap' }}>
-                  <span>
-                    📐 <strong>OBS Resolution:</strong>{' '}
-                    {settings.mapFormat === '1080x1920' ? (
-                      <strong style={{ color: '#38bdf8' }}>Width: 1080, Height: 1920</strong>
-                    ) : settings.mapFormat === '720x1280' ? (
-                      <strong style={{ color: '#38bdf8' }}>Width: 720, Height: 1280</strong>
-                    ) : settings.mapFormat === '720p' ? (
-                      <strong style={{ color: '#38bdf8' }}>Width: 1280, Height: 720</strong>
-                    ) : settings.mapFormat === '1080p' ? (
-                      <strong style={{ color: '#38bdf8' }}>Width: 1920, Height: 1080</strong>
-                    ) : (
-                      <strong style={{ color: '#38bdf8' }}>Match your OBS canvas (e.g. 1920x1080, 1280x720, 1080x1920, or 720x1280)</strong>
-                    )}
-                  </span>
-                  <span>⚡ <strong>FPS:</strong> 30 or 60</span>
-                  <span>💡 <strong>Realtime:</strong> Settings configured below update your OBS map automatically!</span>
-                </div>
-              </div>
-
-              {/* Map UI Elements Customization Panel */}
-              <div style={{ marginTop: '14px', background: 'rgba(15, 23, 42, 0.6)', border: '1px solid rgba(56, 189, 248, 0.2)', borderRadius: '10px', padding: '12px 14px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '10px', flexWrap: 'wrap', gap: '6px' }}>
-                  <span style={{ fontSize: '0.88em', fontWeight: 'bold', color: '#38bdf8' }}>
-                    🎛️ Map UI & Telemetry Elements
-                  </span>
-                  <span style={{ fontSize: '0.75em', color: 'rgba(255, 255, 255, 0.5)' }}>
-                    Check elements to display on your OBS map
-                  </span>
-                </div>
-
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '8px' }}>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', background: 'rgba(255,255,255,0.03)', padding: '6px 10px', borderRadius: '6px', border: '1px solid rgba(255,255,255,0.06)' }}>
-                    <input
-                      type="checkbox"
-                      checked={settings.mapShowHud ?? true}
-                      onChange={(e) => handleSettingsChange({ mapShowHud: e.target.checked })}
-                    />
-                    <span style={{ fontSize: '0.82em', fontWeight: '600' }}>🎛️ Master HUD Overlay</span>
-                  </label>
-
-                  <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', background: 'rgba(255,255,255,0.03)', padding: '6px 10px', borderRadius: '6px', border: '1px solid rgba(255,255,255,0.06)' }}>
-                    <input
-                      type="checkbox"
-                      checked={settings.mapShowSpeed ?? true}
-                      onChange={(e) => handleSettingsChange({ mapShowSpeed: e.target.checked })}
-                    />
-                    <span style={{ fontSize: '0.82em', fontWeight: '600' }}>⚡ Speedometer</span>
-                  </label>
-
-                  <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', background: 'rgba(255,255,255,0.03)', padding: '6px 10px', borderRadius: '6px', border: '1px solid rgba(255,255,255,0.06)' }}>
-                    <input
-                      type="checkbox"
-                      checked={settings.mapShowTime ?? true}
-                      onChange={(e) => handleSettingsChange({ mapShowTime: e.target.checked })}
-                    />
-                    <span style={{ fontSize: '0.82em', fontWeight: '600' }}>🕐 Local Clock</span>
-                  </label>
-
-                  <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', background: 'rgba(255,255,255,0.03)', padding: '6px 10px', borderRadius: '6px', border: '1px solid rgba(255,255,255,0.06)' }}>
-                    <input
-                      type="checkbox"
-                      checked={settings.mapShowAltitude ?? true}
-                      onChange={(e) => handleSettingsChange({ mapShowAltitude: e.target.checked })}
-                    />
-                    <span style={{ fontSize: '0.82em', fontWeight: '600' }}>⛰️ Altitude / Height</span>
-                  </label>
-
-                  <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', background: 'rgba(255,255,255,0.03)', padding: '6px 10px', borderRadius: '6px', border: '1px solid rgba(255,255,255,0.06)' }}>
-                    <input
-                      type="checkbox"
-                      checked={settings.mapShowCoords ?? true}
-                      onChange={(e) => handleSettingsChange({ mapShowCoords: e.target.checked })}
-                    />
-                    <span style={{ fontSize: '0.82em', fontWeight: '600' }}>📍 GPS Coordinates</span>
-                  </label>
-
-                  <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', background: 'rgba(255,255,255,0.03)', padding: '6px 10px', borderRadius: '6px', border: '1px solid rgba(255,255,255,0.06)' }}>
-                    <input
-                      type="checkbox"
-                      checked={settings.mapShowLocation ?? true}
-                      onChange={(e) => handleSettingsChange({ mapShowLocation: e.target.checked })}
-                    />
-                    <span style={{ fontSize: '0.82em', fontWeight: '600' }}>🗺️ Location Name</span>
-                  </label>
-
-                  <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', background: 'rgba(255,255,255,0.03)', padding: '6px 10px', borderRadius: '6px', border: '1px solid rgba(255,255,255,0.06)' }}>
-                    <input
-                      type="checkbox"
-                      checked={settings.mapShowHeading ?? true}
-                      onChange={(e) => handleSettingsChange({ mapShowHeading: e.target.checked })}
-                    />
-                    <span style={{ fontSize: '0.82em', fontWeight: '600' }}>🧭 Compass / Heading</span>
-                  </label>
-
-                  <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', background: 'rgba(255,255,255,0.03)', padding: '6px 10px', borderRadius: '6px', border: '1px solid rgba(255,255,255,0.06)' }}>
-                    <input
-                      type="checkbox"
-                      checked={settings.mapShowStatus ?? true}
-                      onChange={(e) => handleSettingsChange({ mapShowStatus: e.target.checked })}
-                    />
-                    <span style={{ fontSize: '0.82em', fontWeight: '600' }}>🟢 GPS Live Badge</span>
-                  </label>
-
-                  <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', background: 'rgba(255,255,255,0.03)', padding: '6px 10px', borderRadius: '6px', border: '1px solid rgba(255,255,255,0.06)' }}>
-                    <input
-                      type="checkbox"
-                      checked={settings.mapShowTrail ?? true}
-                      onChange={(e) => handleSettingsChange({ mapShowTrail: e.target.checked })}
-                    />
-                    <span style={{ fontSize: '0.82em', fontWeight: '600' }}>✨ Breadcrumb Trail</span>
-                  </label>
-                </div>
-              </div>
-
-              {/* Map Zoom Level Control */}
-              <div style={{ marginTop: '12px', background: 'rgba(15, 23, 42, 0.6)', border: '1px solid rgba(56, 189, 248, 0.2)', borderRadius: '10px', padding: '12px 14px' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px', flexWrap: 'wrap', gap: '6px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <span style={{ fontSize: '0.88em', fontWeight: 'bold', color: '#38bdf8' }}>
-                      🔍 Map Zoom Level
-                    </span>
-                    <span style={{ fontSize: '0.9em', fontWeight: 'bold', color: '#60a5fa', background: 'rgba(96, 165, 250, 0.15)', padding: '2px 8px', borderRadius: '6px', border: '1px solid rgba(96, 165, 250, 0.3)' }}>
-                      {(settings.mapZoom ?? 15).toFixed(1)}x
-                    </span>
-                  </div>
-
-                  {/* Preset quick buttons */}
-                  <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                    {[
-                      { label: '🏙️ Street (17x)', value: 17 },
-                      { label: '📍 Normal (15x)', value: 15 },
-                      { label: '🌆 City (13x)', value: 13 },
-                      { label: '🗺️ Region (10x)', value: 10 },
-                      { label: '🌍 World (5x)', value: 5 }
-                    ].map(preset => (
-                      <button
-                        key={preset.value}
-                        type="button"
-                        onClick={() => handleSettingsChange({ mapZoom: preset.value })}
-                        style={{
-                          background: (settings.mapZoom ?? 15) === preset.value ? 'rgba(56, 189, 248, 0.35)' : 'rgba(255, 255, 255, 0.05)',
-                          border: `1px solid ${(settings.mapZoom ?? 15) === preset.value ? '#38bdf8' : 'rgba(255, 255, 255, 0.12)'}`,
-                          color: (settings.mapZoom ?? 15) === preset.value ? '#38bdf8' : '#cbd5e1',
-                          padding: '3px 8px',
-                          borderRadius: '6px',
-                          fontSize: '0.75em',
-                          fontWeight: 'bold',
-                          cursor: 'pointer'
-                        }}
-                      >
-                        {preset.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-small"
-                    onClick={() => handleSettingsChange({ mapZoom: Math.max(1, (settings.mapZoom ?? 15) - 1) })}
-                    style={{ padding: '4px 10px', fontSize: '0.85em', fontWeight: 'bold' }}
-                    title="Zoom Out"
-                  >
-                    ➖ Zoom Out
-                  </button>
-                  <input
-                    type="range"
-                    min="1"
-                    max="20"
-                    step="0.5"
-                    value={settings.mapZoom ?? 15}
-                    onChange={(e) => handleSettingsChange({ mapZoom: parseFloat(e.target.value) })}
-                    className="slider"
-                    style={{ flex: 1 }}
-                  />
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-small"
-                    onClick={() => handleSettingsChange({ mapZoom: Math.min(20, (settings.mapZoom ?? 15) + 1) })}
-                    style={{ padding: '4px 10px', fontSize: '0.85em', fontWeight: 'bold' }}
-                    title="Zoom In"
-                  >
-                    ➕ Zoom In
-                  </button>
-                </div>
-              </div>
-
-              {/* Map UI & HUD Scale Control */}
-              <div style={{ marginTop: '12px', background: 'rgba(15, 23, 42, 0.6)', border: '1px solid rgba(56, 189, 248, 0.2)', borderRadius: '10px', padding: '12px 14px' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px', flexWrap: 'wrap', gap: '6px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <span style={{ fontSize: '0.88em', fontWeight: 'bold', color: '#38bdf8' }}>
-                      📐 Map UI & HUD Scale
-                    </span>
-                    <span style={{ fontSize: '0.9em', fontWeight: 'bold', color: '#60a5fa', background: 'rgba(96, 165, 250, 0.15)', padding: '2px 8px', borderRadius: '6px', border: '1px solid rgba(96, 165, 250, 0.3)' }}>
-                      {Math.round((settings.mapUiScale ?? 1.0) * 100)}%
-                    </span>
-                  </div>
-
-                  {/* Preset quick buttons */}
-                  <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                    {[
-                      { label: 'Compact (75%)', value: 0.75 },
-                      { label: 'Normal (100%)', value: 1.0 },
-                      { label: 'Large (125%)', value: 1.25 },
-                      { label: 'Extra Large (150%)', value: 1.5 }
-                    ].map(preset => (
-                      <button
-                        key={preset.value}
-                        type="button"
-                        onClick={() => handleSettingsChange({ mapUiScale: preset.value })}
-                        style={{
-                          background: (settings.mapUiScale ?? 1.0) === preset.value ? 'rgba(56, 189, 248, 0.35)' : 'rgba(255, 255, 255, 0.05)',
-                          border: `1px solid ${(settings.mapUiScale ?? 1.0) === preset.value ? '#38bdf8' : 'rgba(255, 255, 255, 0.12)'}`,
-                          color: (settings.mapUiScale ?? 1.0) === preset.value ? '#38bdf8' : '#cbd5e1',
-                          padding: '3px 8px',
-                          borderRadius: '6px',
-                          fontSize: '0.75em',
-                          fontWeight: 'bold',
-                          cursor: 'pointer'
-                        }}
-                      >
-                        {preset.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-small"
-                    onClick={() => handleSettingsChange({ mapUiScale: Math.max(0.5, Math.round(((settings.mapUiScale ?? 1.0) - 0.1) * 100) / 100) })}
-                    style={{ padding: '4px 10px', fontSize: '0.85em', fontWeight: 'bold' }}
-                    title="Scale Down"
-                  >
-                    ➖ Scale Down
-                  </button>
-                  <input
-                    type="range"
-                    min="0.5"
-                    max="2.0"
-                    step="0.05"
-                    value={settings.mapUiScale ?? 1.0}
-                    onChange={(e) => handleSettingsChange({ mapUiScale: parseFloat(e.target.value) })}
-                    className="slider"
-                    style={{ flex: 1 }}
-                  />
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-small"
-                    onClick={() => handleSettingsChange({ mapUiScale: Math.min(2.0, Math.round(((settings.mapUiScale ?? 1.0) + 0.1) * 100) / 100) })}
-                    style={{ padding: '4px 10px', fontSize: '0.85em', fontWeight: 'bold' }}
-                    title="Scale Up"
-                  >
-                    ➕ Scale Up
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            <div className="setting-group">
-              <label className="group-label">Minimap Display Mode (on Main Overlay)</label>
-              <RadioGroup
-                value={settings.showMinimap ? 'always' : settings.minimapSpeedBased ? 'speed' : 'hidden'}
-                onChange={(value) => {
-                  if (value === 'always') {
-                    handleSettingsChange({ showMinimap: true, minimapSpeedBased: false });
-                  } else if (value === 'speed') {
-                    handleSettingsChange({ showMinimap: false, minimapSpeedBased: true });
-                  } else {
-                    handleSettingsChange({ showMinimap: false, minimapSpeedBased: false });
-                  }
-                }}
-                options={[
-                  { value: 'always', label: 'Always Show', icon: '👁️' },
-                  { value: 'speed', label: 'Auto on Movement', icon: '🏃' },
-                  { value: 'hidden', label: 'Hidden', icon: '🚫' }
-                ]}
-              />
-
-            </div>
-
-            {(settings.showMinimap || settings.minimapSpeedBased) && (
-              <>
-                <div className="setting-group">
-                  <label className="group-label">Map Style</label>
-                  <RadioGroup
-                    value={settings.mapStyle || 'auto'}
-                    onChange={(value) => handleSettingsChange({ mapStyle: value as any })}
-                    options={[
-                      { value: 'auto', label: 'Auto (Day/Night)', icon: '🌓' },
-                      { value: 'gta5', label: 'GTA 5 Map', icon: '🎮' },
-                      { value: 'dark', label: 'Dark Vector', icon: '🌙' }
-                    ]}
-                  />
-                </div>
-
-                <div className="setting-group">
-                  <label className="group-label">Map Shape</label>
-                  <RadioGroup
-                    value={settings.minimapShape || 'circle'}
-                    onChange={(value) => handleSettingsChange({ minimapShape: value as 'circle' | 'square' })}
-                    options={[
-                      { value: 'circle', label: 'Circle Map', icon: '⭕', description: 'Classic circular radar style' },
-                      { value: 'square', label: 'Square Map', icon: '🔳', description: 'Modern squared card style' }
-                    ]}
-                  />
-                </div>
-
-                <div className="setting-group">
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                    <label className="group-label" style={{ marginBottom: 0 }}>Map Size</label>
-                    <span style={{ fontSize: '0.9em', fontWeight: 'bold', color: 'var(--accent-color)' }}>
-                      {settings.minimapScale || 100}%
-                    </span>
-                  </div>
-                  <input
-                    type="range"
-                    min="50"
-                    max="200"
-                    step="10"
-                    value={settings.minimapScale || 100}
-                    onChange={(e) => handleSettingsChange({ minimapScale: parseInt(e.target.value) })}
-                    className="range-input"
-                    style={{ width: '100%' }}
-                  />
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8em', opacity: 0.6, marginTop: '4px' }}>
-                    <span>Small</span>
-                    <span>Normal</span>
-                    <span>Large</span>
-                  </div>
-                </div>
-
-                <div className="setting-group">
-                  <label className="group-label">Map Position ({settings.minimapX || 0}, {settings.minimapY || 0})</label>
-
-                  {/* Side Toggle Buttons */}
-                  <div style={{ marginBottom: '12px' }}>
-                    <RadioGroup
-                      value={settings.minimapPosition || 'left'}
-                      onChange={(value) => handleSettingsChange({ minimapPosition: value as 'left' | 'right' })}
-                      options={[
-                        { value: 'left', label: 'Stick Left Edge', icon: '⬅️' },
-                        { value: 'right', label: 'Stick Right Edge', icon: '➡️' }
-                      ]}
-                    />
-                  </div>
-
-                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px', padding: '12px', background: 'rgba(255,255,255,0.05)', borderRadius: '8px' }}>
-
-                    {/* Up Button */}
                     <button
+                      type="button"
                       className="btn btn-secondary btn-small"
-                      style={{ padding: '2px 12px', fontSize: '1.2em', lineHeight: 1 }}
-                      onClick={() => handleSettingsChange({ minimapY: (settings.minimapY || 0) + 10 })}
+                      onClick={() => {
+                        const fmt = settings.mapFormat || '1080p';
+                        const url = `${window.location.origin}/map${fmt !== 'fill' ? `?res=${fmt}` : ''}`;
+                        navigator.clipboard.writeText(url);
+                        const labels: Record<string, string> = {
+                          '1080p': '1080p Horizontal',
+                          '720p': '720p Horizontal',
+                          '1080x1920': '1080x1920 Vertical',
+                          '720x1280': '720x1280 Vertical',
+                          'fill': 'Full Window'
+                        };
+                        setToast({ type: 'saved', message: `📋 Full Map (${labels[fmt] || fmt}) link copied!` });
+                        setTimeout(() => setToast(null), 3000);
+                      }}
+                      style={{ background: 'rgba(56, 189, 248, 0.2)', border: '1px solid rgba(56, 189, 248, 0.4)', color: '#38bdf8', fontWeight: 'bold' }}
+                      title="Copy formatted /map URL to paste in OBS"
                     >
-                      ▲
+                      📋 Copy Map Link
                     </button>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-small"
+                      onClick={() => {
+                        const fmt = settings.mapFormat || '1080p';
+                        const url = `/map${fmt !== 'fill' ? `?res=${fmt}` : ''}`;
+                        window.open(url, '_blank');
+                      }}
+                      style={{ fontWeight: 'bold' }}
+                      title="Open full map webpage in new tab"
+                    >
+                      🚀 Open Map
+                    </button>
+                  </div>
+                </div>
 
-                    <div style={{ display: 'flex', gap: '8px' }}>
-                      {/* Left Button */}
-                      <button
-                        className="btn btn-secondary btn-small"
-                        style={{ padding: '2px 12px', fontSize: '1.2em', lineHeight: 1 }}
-                        onClick={() => handleSettingsChange({ minimapX: (settings.minimapX || 0) - 10 })}
-                      >
-                        ◀
-                      </button>
+                {/* OBS Quick URL input */}
+                <div style={{ background: 'rgba(0, 0, 0, 0.35)', padding: '10px 12px', borderRadius: '8px', border: '1px solid rgba(255, 255, 255, 0.08)' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                    <span style={{ fontSize: '0.8em', opacity: 0.75, whiteSpace: 'nowrap' }}>OBS Source URL:</span>
+                    <input
+                      type="text"
+                      readOnly
+                      value={typeof window !== 'undefined' ? `${window.location.origin}/map${(settings.mapFormat || '1080p') !== 'fill' ? `?res=${settings.mapFormat || '1080p'}` : ''}` : `/map?res=${settings.mapFormat || '1080p'}`}
+                      onClick={(e) => (e.target as HTMLInputElement).select()}
+                      style={{
+                        flex: '1 1 200px',
+                        background: 'rgba(255, 255, 255, 0.06)',
+                        border: '1px solid rgba(255, 255, 255, 0.15)',
+                        borderRadius: '6px',
+                        color: '#38bdf8',
+                        fontFamily: 'monospace',
+                        fontSize: '0.85em',
+                        padding: '6px 10px',
+                        cursor: 'pointer'
+                      }}
+                    />
+                  </div>
+                  <div style={{ fontSize: '0.76em', color: 'rgba(255, 255, 255, 0.65)', marginTop: '8px', display: 'flex', gap: '14px', flexWrap: 'wrap' }}>
+                    <span>
+                      📐 <strong>OBS Size:</strong>{' '}
+                      <strong style={{ color: '#38bdf8' }}>
+                        {settings.mapFormat === '1080x1920'
+                          ? '1080 × 1920'
+                          : settings.mapFormat === '720x1280'
+                            ? '720 × 1280'
+                            : settings.mapFormat === '720p'
+                              ? '1280 × 720'
+                              : settings.mapFormat === '1080p'
+                                ? '1920 × 1080'
+                                : 'Canvas Auto-Fill'}
+                      </strong>
+                    </span>
+                    <span>⚡ <strong>FPS:</strong> 30 or 60</span>
+                  </div>
+                </div>
 
-                      {/* Reset Button */}
-                      <button
-                        className="btn btn-secondary btn-small"
-                        style={{ padding: '2px 8px', fontSize: '0.8em', fontWeight: 'bold' }}
-                        onClick={() => handleSettingsChange({ minimapX: 0, minimapY: 0 })}
-                      >
-                        Reset
-                      </button>
+                {/* Map UI Elements */}
+                <div className="ltw-indented">
+                  <div className="ltw-subcard-header">
+                    <span className="ltw-row-title" style={{ color: '#38bdf8' }}>🎛️ Map HUD &amp; Telemetry Elements</span>
+                    <span className="ltw-subcard-badge">/map page</span>
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(185px, 1fr))', gap: '8px' }}>
+                    {[
+                      { key: 'mapShowHud', label: '🎛️ Master HUD Overlay' },
+                      { key: 'mapShowSpeed', label: '⚡ Speedometer' },
+                      { key: 'mapShowTime', label: '🕐 Local Clock' },
+                      { key: 'mapShowAltitude', label: '⛰️ Altitude / Height' },
+                      { key: 'mapShowCoords', label: '📍 GPS Coordinates' },
+                      { key: 'mapShowLocation', label: '🗺️ Location Name' },
+                      { key: 'mapShowHeading', label: '🧭 Compass / Heading' },
+                      { key: 'mapShowStatus', label: '🟢 GPS Live Badge' },
+                      { key: 'mapShowTrail', label: '✨ Breadcrumb Trail' },
+                    ].map((el) => (
+                      <ToggleSwitchRow
+                        key={el.key}
+                        title={el.label}
+                        checked={(settings as unknown as Record<string, boolean | undefined>)[el.key] ?? true}
+                        onChange={(checked) => handleSettingsChange({ [el.key]: checked } as Partial<OverlaySettings>)}
+                      />
+                    ))}
+                  </div>
+                </div>
 
-                      {/* Right Button */}
-                      <button
-                        className="btn btn-secondary btn-small"
-                        style={{ padding: '2px 12px', fontSize: '1.2em', lineHeight: 1 }}
-                        onClick={() => handleSettingsChange({ minimapX: (settings.minimapX || 0) + 10 })}
-                      >
-                        ▶
-                      </button>
+                {/* Map Zoom Level & HUD Scale */}
+                <div className="ltw-layout-pair">
+                  <div className="ltw-scale-box">
+                    <div className="ltw-scale-header">
+                      <div>
+                        <div className="ltw-row-title">🔍 Full Map Zoom</div>
+                      </div>
+                      <span className="ltw-scale-value">{(settings.mapZoom ?? 15).toFixed(1)}x</span>
+                    </div>
+                    <div style={{ display: 'flex', gap: '5px', flexWrap: 'wrap', marginBottom: '8px' }}>
+                      {[
+                        { label: '17x', value: 17 },
+                        { label: '15x', value: 15 },
+                        { label: '13x', value: 13 },
+                        { label: '10x', value: 10 },
+                        { label: '5x', value: 5 },
+                      ].map((preset) => (
+                        <button
+                          key={preset.value}
+                          type="button"
+                          onClick={() => handleSettingsChange({ mapZoom: preset.value })}
+                          className="ltw-scale-reset"
+                          style={(settings.mapZoom ?? 15) === preset.value ? { background: 'rgba(56, 189, 248, 0.25)', borderColor: '#38bdf8', color: '#7dd3fc' } : undefined}
+                        >
+                          {preset.label}
+                        </button>
+                      ))}
+                    </div>
+                    <input
+                      type="range"
+                      min="1"
+                      max="20"
+                      step="0.5"
+                      value={settings.mapZoom ?? 15}
+                      onChange={(e) => handleSettingsChange({ mapZoom: parseFloat(e.target.value) })}
+                      className="range-input"
+                      style={{ width: '100%' }}
+                    />
+                  </div>
+
+                  <div className="ltw-scale-box">
+                    <div className="ltw-scale-header">
+                      <div>
+                        <div className="ltw-row-title">📐 Map HUD Scale</div>
+                      </div>
+                      <div className="ltw-scale-actions">
+                        {Math.round((settings.mapUiScale ?? 1.0) * 100) !== 100 && (
+                          <button type="button" className="ltw-scale-reset" onClick={() => handleSettingsChange({ mapUiScale: 1.0 })}>
+                            Reset 100%
+                          </button>
+                        )}
+                        <span className="ltw-scale-value">{Math.round((settings.mapUiScale ?? 1.0) * 100)}%</span>
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', gap: '5px', flexWrap: 'wrap', marginBottom: '8px' }}>
+                      {[
+                        { label: '75%', value: 0.75 },
+                        { label: '100%', value: 1.0 },
+                        { label: '125%', value: 1.25 },
+                        { label: '150%', value: 1.5 },
+                      ].map((preset) => (
+                        <button
+                          key={preset.value}
+                          type="button"
+                          onClick={() => handleSettingsChange({ mapUiScale: preset.value })}
+                          className="ltw-scale-reset"
+                          style={(settings.mapUiScale ?? 1.0) === preset.value ? { background: 'rgba(56, 189, 248, 0.25)', borderColor: '#38bdf8', color: '#7dd3fc' } : undefined}
+                        >
+                          {preset.label}
+                        </button>
+                      ))}
+                    </div>
+                    <input
+                      type="range"
+                      min="0.5"
+                      max="2.0"
+                      step="0.05"
+                      value={settings.mapUiScale ?? 1.0}
+                      onChange={(e) => handleSettingsChange({ mapUiScale: parseFloat(e.target.value) })}
+                      className="range-input"
+                      style={{ width: '100%' }}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* 2. Minimap on Main Overlay */}
+              <AdminSubcard
+                title="🧭 Mini Radar Overlay"
+                badge={settings.showMinimap ? 'Always On' : settings.minimapSpeedBased ? 'Auto Movement' : 'Hidden'}
+              >
+                <RadioGroup
+                  value={settings.showMinimap ? 'always' : settings.minimapSpeedBased ? 'speed' : 'hidden'}
+                  onChange={(value) => {
+                    if (value === 'always') {
+                      handleSettingsChange({ showMinimap: true, minimapSpeedBased: false });
+                    } else if (value === 'speed') {
+                      handleSettingsChange({ showMinimap: false, minimapSpeedBased: true });
+                    } else {
+                      handleSettingsChange({ showMinimap: false, minimapSpeedBased: false });
+                    }
+                  }}
+                  options={[
+                    { value: 'always', label: 'Always Show', icon: '👁️' },
+                    { value: 'speed', label: 'Auto on Movement', icon: '🏃' },
+                    { value: 'hidden', label: 'Hidden', icon: '🚫' }
+                  ]}
+                />
+
+                {(settings.showMinimap || settings.minimapSpeedBased) && (
+                  <div className="ltw-indented">
+                    <div>
+                      <label className="group-label" style={{ marginBottom: '6px' }}>Map Style</label>
+                      <RadioGroup
+                        value={settings.mapStyle || 'auto'}
+                        onChange={(value) => handleSettingsChange({ mapStyle: value as any })}
+                        options={[
+                          { value: 'auto', label: 'Auto (Day/Night)', icon: '🌓' },
+                          { value: 'gta5', label: 'GTA 5 Map', icon: '🎮' },
+                          { value: 'dark', label: 'Dark Vector', icon: '🌙' }
+                        ]}
+                      />
                     </div>
 
-                    {/* Down Button */}
-                    <button
-                      className="btn btn-secondary btn-small"
-                      style={{ padding: '2px 12px', fontSize: '1.2em', lineHeight: 1 }}
-                      onClick={() => handleSettingsChange({ minimapY: (settings.minimapY || 0) - 10 })}
-                    >
-                      ▼
-                    </button>
+                    <div>
+                      <label className="group-label" style={{ marginBottom: '6px' }}>Map Shape</label>
+                      <RadioGroup
+                        value={settings.minimapShape || 'circle'}
+                        onChange={(value) => handleSettingsChange({ minimapShape: value as 'circle' | 'square' })}
+                        options={[
+                          { value: 'circle', label: 'Circle Map', icon: '⭕', description: 'Classic circular radar style' },
+                          { value: 'square', label: 'Square Map', icon: '🔳', description: 'Modern squared card style' }
+                        ]}
+                      />
+                    </div>
+
+                    <div>
+                      <label className="group-label" style={{ marginBottom: '6px' }}>Screen Edge Anchor</label>
+                      <RadioGroup
+                        value={settings.minimapPosition || 'left'}
+                        onChange={(value) => handleSettingsChange({ minimapPosition: value as 'left' | 'right' })}
+                        options={[
+                          { value: 'left', label: 'Stick Left Edge', icon: '⬅️' },
+                          { value: 'right', label: 'Stick Right Edge', icon: '➡️' }
+                        ]}
+                      />
+                    </div>
+
+                    <div className="ltw-layout-pair">
+                      <ScaleSliderBox
+                        title="📐 Minimap Size"
+                        value={settings.minimapScale || 100}
+                        min={50}
+                        max={200}
+                        step={10}
+                        defaultValue={100}
+                        multiplier={1}
+                        minLabel="50% (Small)"
+                        midLabel="100% (Normal)"
+                        maxLabel="200% (Large)"
+                        onChange={(val) => handleSettingsChange({ minimapScale: val })}
+                      />
+                      <PositionDPadBox
+                        label="📍 Minimap Offset"
+                        x={settings.minimapX || 0}
+                        y={settings.minimapY || 0}
+                        yUpSign={1}
+                        onChange={(nextX, nextY) => handleSettingsChange({ minimapX: nextX, minimapY: nextY })}
+                        onReset={() => handleSettingsChange({ minimapX: 0, minimapY: 0 })}
+                      />
+                    </div>
                   </div>
-                </div>
-              </>
-            )}
+                )}
+              </AdminSubcard>
 
-            <div className="setting-group">
-              <label className="group-label">Zoom Level Presets</label>
-              <RadioGroup
-                value={settings.mapZoomLevel}
-                onChange={(value) => {
-                  const presetZoomMap: Record<string, number> = {
-                    neighbourhood: 15,
-                    city: 13,
-                    state: 8,
-                    country: 5,
-                    ocean: 3,
-                    continental: 1,
-                  };
-                  const zoomNum = presetZoomMap[value] || 15;
-                  handleSettingsChange({ mapZoomLevel: value as MapZoomLevel, customMapZoom: zoomNum });
-                }}
-                options={[
-                  { value: 'neighbourhood', label: 'Neighbourhood (15x)', icon: '🏘️' },
-                  { value: 'city', label: 'City (13x)', icon: '🏙️' },
-                  { value: 'state', label: 'State (8x)', icon: '🗺️' },
-                  { value: 'country', label: 'Country (5x)', icon: '🌍' },
-                  { value: 'ocean', label: 'Ocean (3x)', icon: '🌊' },
-                  { value: 'continental', label: 'Continental (1x)', icon: '🌎' }
-                ]}
-              />
-            </div>
+              {/* 3. Zoom Presets & Custom Scale */}
+              <AdminSubcard title="🔍 Overlay Minimap Zoom" badge={`${(settings.customMapZoom ?? 15).toFixed(1)}x`}>
+                <RadioGroup
+                  value={settings.mapZoomLevel}
+                  onChange={(value) => {
+                    const presetZoomMap: Record<string, number> = {
+                      neighbourhood: 15,
+                      city: 13,
+                      state: 8,
+                      country: 5,
+                      ocean: 3,
+                      continental: 1,
+                    };
+                    const zoomNum = presetZoomMap[value] || 15;
+                    handleSettingsChange({ mapZoomLevel: value as MapZoomLevel, customMapZoom: zoomNum });
+                  }}
+                  options={[
+                    { value: 'neighbourhood', label: 'Neighbourhood (15x)', icon: '🏘️' },
+                    { value: 'city', label: 'City (13x)', icon: '🏙️' },
+                    { value: 'state', label: 'State (8x)', icon: '🗺️' },
+                    { value: 'country', label: 'Country (5x)', icon: '🌍' },
+                    { value: 'ocean', label: 'Ocean (3x)', icon: '🌊' },
+                    { value: 'continental', label: 'Continental (1x)', icon: '🌎' }
+                  ]}
+                />
 
-            <div className="setting-group" style={{ marginTop: '16px', background: 'rgba(255,255,255,0.03)', padding: '16px', borderRadius: '10px', border: '1px solid rgba(255,255,255,0.08)' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                <label className="group-label" style={{ margin: 0, fontSize: '0.95rem' }}>🔍 Custom Zoom Scale</label>
-                <span style={{ fontSize: '1.1rem', fontWeight: 'bold', color: '#38bdf8', fontFamily: 'monospace', background: 'rgba(56,189,248,0.1)', padding: '2px 8px', borderRadius: '6px' }}>
-                  {(settings.customMapZoom ?? 15).toFixed(1)}x
-                </span>
-              </div>
-              <input
-                type="range"
-                min="1"
-                max="20"
-                step="0.25"
-                value={settings.customMapZoom ?? 15}
-                onChange={(e) => handleSettingsChange({ customMapZoom: parseFloat(e.target.value) })}
-                style={{ width: '100%', accentColor: '#38bdf8', height: '6px', cursor: 'pointer' }}
-              />
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.75em', color: '#94a3b8', marginTop: '6px' }}>
-                <span>1x (Continental)</span>
-                <span>10x (State/City)</span>
-                <span>20x (Max Zoom)</span>
-              </div>
+                <ScaleSliderBox
+                  title="🔍 Custom Zoom Level"
+                  description="Fine-tune street or city detail level for your minimap."
+                  value={settings.customMapZoom ?? 15}
+                  min={1}
+                  max={20}
+                  step={0.25}
+                  defaultValue={15}
+                  suffix="x"
+                  multiplier={1}
+                  decimals={1}
+                  minLabel="1x (Continental)"
+                  midLabel="10x (City)"
+                  maxLabel="20x (Max Zoom)"
+                  onChange={(val) => handleSettingsChange({ customMapZoom: val })}
+                />
+              </AdminSubcard>
             </div>
           </CollapsibleSection>
 
@@ -2959,33 +2936,39 @@ export default function AdminPage() {
             title="Altitude & Speed"
             icon="📊"
             hidden={!isSectionVisible('altitudespeed')}
+            headerRight={
+              <AdminHeaderPill
+                active={(settings.altitudeDisplay || 'auto') !== 'hidden' || (settings.speedDisplay || 'auto') !== 'hidden'}
+                label={`Alt: ${settings.altitudeDisplay || 'auto'} · Speed: ${settings.speedDisplay || 'auto'}`}
+              />
+            }
             isCollapsed={isSectionCollapsed('altitudespeed')}
             onToggle={() => toggleSection('altitudespeed')}
           >
-            <div className="setting-group">
-              <label className="group-label">Altitude Display</label>
-              <RadioGroup
-                value={settings.altitudeDisplay || 'auto'}
-                onChange={(value) => handleSettingsChange({ altitudeDisplay: value as DisplayMode })}
-                options={[
-                  { value: 'always', label: 'Always Show', icon: '👁️' },
-                  { value: 'auto', label: 'Auto', icon: '📈', description: 'Shows when elevation >500m (mountains/hills)' },
-                  { value: 'hidden', label: 'Hidden', icon: '🚫' }
-                ]}
-              />
-            </div>
+            <div className="ltw-stack">
+              <AdminSubcard title="⛰️ Altitude Display" badge={settings.altitudeDisplay || 'auto'}>
+                <RadioGroup
+                  value={settings.altitudeDisplay || 'auto'}
+                  onChange={(value) => handleSettingsChange({ altitudeDisplay: value as DisplayMode })}
+                  options={[
+                    { value: 'always', label: 'Always Show', icon: '👁️' },
+                    { value: 'auto', label: 'Auto', icon: '📈', description: 'Shows when elevation >500m' },
+                    { value: 'hidden', label: 'Hidden', icon: '🚫' }
+                  ]}
+                />
+              </AdminSubcard>
 
-            <div className="setting-group">
-              <label className="group-label">Speed Display</label>
-              <RadioGroup
-                value={settings.speedDisplay || 'auto'}
-                onChange={(value) => handleSettingsChange({ speedDisplay: value as DisplayMode })}
-                options={[
-                  { value: 'always', label: 'Always Show', icon: '👁️' },
-                  { value: 'auto', label: 'Auto', icon: '🏃', description: 'Shows when ≥10 km/h. Hides when GPS stale (>10s)' },
-                  { value: 'hidden', label: 'Hidden', icon: '🚫' }
-                ]}
-              />
+              <AdminSubcard title="🏃 Speed Display" badge={settings.speedDisplay || 'auto'}>
+                <RadioGroup
+                  value={settings.speedDisplay || 'auto'}
+                  onChange={(value) => handleSettingsChange({ speedDisplay: value as DisplayMode })}
+                  options={[
+                    { value: 'always', label: 'Always Show', icon: '👁️' },
+                    { value: 'auto', label: 'Auto', icon: '🏃', description: 'Shows ≥10 km/h (hides if stale)' },
+                    { value: 'hidden', label: 'Hidden', icon: '🚫' }
+                  ]}
+                />
+              </AdminSubcard>
             </div>
           </CollapsibleSection>
 
@@ -2996,133 +2979,71 @@ export default function AdminPage() {
             icon="🔥"
             hidden={!isSectionVisible('calories')}
             headerRight={
-              <label className="checkbox-label" style={{ margin: 0 }}>
-                <input
-                  type="checkbox"
-                  checked={settings.showCalorieTracker ?? false}
-                  onChange={(e) => handleSettingsChange({ showCalorieTracker: e.target.checked })}
-                  className="checkbox-input"
-                />
-                <span className="checkbox-text" style={{ fontSize: '0.85em' }}>Show on overlay</span>
-              </label>
+              <AdminHeaderPill
+                active={Boolean(settings.showCalorieTracker)}
+                label={settings.showCalorieTracker ? `On · ${settings.calorieGoal || 500} kcal` : 'Off'}
+              />
             }
             isCollapsed={isSectionCollapsed('calories')}
             onToggle={() => toggleSection('calories')}
           >
-            <div className="setting-group">
-              <div className="checkbox-group">
-                <label className="checkbox-label">
-                  <input
-                    type="checkbox"
-                    checked={settings.showCalorieTracker ?? false}
-                    onChange={(e) => handleSettingsChange({ showCalorieTracker: e.target.checked })}
-                    className="checkbox-input"
-                  />
-                  <span className="checkbox-text">Show Calorie Burner Overlay</span>
-                </label>
-                <p className="setting-description" style={{ marginLeft: '28px', fontSize: '0.85em', opacity: 0.7 }}>
-                  Displays a red progress bar based on calories burned from walking distance.
-                </p>
-              </div>
-            </div>
+            <div className="ltw-stack">
+              <AdminSubcard highlight={Boolean(settings.showCalorieTracker)}>
+                <ToggleSwitchRow
+                  plain
+                  title="🔥 Show Calorie Burner Overlay"
+                  description="Displays a live calorie burn bar calculated from GPS walking distance."
+                  checked={settings.showCalorieTracker ?? false}
+                  onChange={(checked) => handleSettingsChange({ showCalorieTracker: checked })}
+                />
+              </AdminSubcard>
 
-            {settings.showCalorieTracker && (
-              <>
-                <div className="setting-group">
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                    <label className="group-label" style={{ marginBottom: 0 }}>Daily Calorie Goal</label>
-                    <span style={{ fontSize: '0.9em', fontWeight: 'bold', color: 'var(--accent-color)' }}>
-                      {settings.calorieGoal || 500} kcal
-                    </span>
-                  </div>
-                  <input
-                    type="range"
-                    min="100"
-                    max="2000"
-                    step="50"
-                    value={settings.calorieGoal || 500}
-                    onChange={(e) => handleSettingsChange({ calorieGoal: parseInt(e.target.value) })}
-                    className="range-input"
-                    style={{ width: '100%' }}
-                  />
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8em', opacity: 0.6, marginTop: '4px' }}>
-                    <span>100 kcal</span>
-                    <span>500 kcal</span>
-                    <span>2000 kcal</span>
-                  </div>
-                </div>
+              {settings.showCalorieTracker && (
+                <>
+                  <AdminSubcard title="🎯 Calorie Target" badge={`${settings.calorieGoal || 500} kcal`}>
+                    <ScaleSliderBox
+                      title="Daily Calorie Goal"
+                      value={settings.calorieGoal || 500}
+                      min={100}
+                      max={2000}
+                      step={50}
+                      defaultValue={500}
+                      suffix=" kcal"
+                      multiplier={1}
+                      minLabel="100 kcal"
+                      midLabel="500 kcal"
+                      maxLabel="2000 kcal"
+                      onChange={(val) => handleSettingsChange({ calorieGoal: val })}
+                    />
+                  </AdminSubcard>
 
-                {/* Scale and Position Controls */}
-                <div className="setting-group">
-                  <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap', padding: '12px', background: 'rgba(255,255,255,0.05)', borderRadius: '8px' }}>
-                    {/* Scale Control */}
-                    <div style={{ flex: 1, minWidth: '150px' }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
-                        <label style={{ fontSize: '0.85em', opacity: 0.8 }}>Scale</label>
-                        <span style={{ fontSize: '0.85em' }}>{Math.round((settings.calorieTrackerScale || 1) * 100)}%</span>
-                      </div>
-                      <input
-                        type="range"
-                        min="0.5"
-                        max="2.0"
-                        step="0.1"
+                  <AdminSubcard title="📐 Overlay Scale & Position">
+                    <div className="ltw-layout-pair">
+                      <ScaleSliderBox
+                        title="🔍 Bar Scale"
                         value={settings.calorieTrackerScale || 1}
-                        onChange={(e) => handleSettingsChange({ calorieTrackerScale: parseFloat(e.target.value) })}
-                        style={{ width: '100%' }}
+                        min={0.5}
+                        max={2.0}
+                        step={0.1}
+                        defaultValue={1.0}
+                        minLabel="50%"
+                        midLabel="100%"
+                        maxLabel="200%"
+                        onChange={(val) => handleSettingsChange({ calorieTrackerScale: val })}
+                      />
+                      <PositionDPadBox
+                        label="📍 Bar Offset"
+                        x={settings.calorieTrackerX || 0}
+                        y={settings.calorieTrackerY || 0}
+                        yUpSign={1}
+                        onChange={(nextX, nextY) => handleSettingsChange({ calorieTrackerX: nextX, calorieTrackerY: nextY })}
+                        onReset={() => handleSettingsChange({ calorieTrackerX: 0, calorieTrackerY: 0, calorieTrackerScale: 1 })}
                       />
                     </div>
-
-                    {/* Position Controls (D-Pad) */}
-                    <div style={{ flex: 1, minWidth: '180px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px' }}>
-                      <label style={{ fontSize: '0.85em', opacity: 0.8, marginBottom: '2px' }}>Position ({settings.calorieTrackerX || 0}, {settings.calorieTrackerY || 0})</label>
-
-                      {/* Up Button */}
-                      <button
-                        className="btn btn-secondary btn-small"
-                        style={{ padding: '2px 10px', fontSize: '1.2em', lineHeight: 1 }}
-                        onClick={() => handleSettingsChange({ calorieTrackerY: (settings.calorieTrackerY || 0) + 10 })}
-                      >
-                        ▲
-                      </button>
-
-                      {/* Left, Reset, Right */}
-                      <div style={{ display: 'flex', gap: '4px' }}>
-                        <button
-                          className="btn btn-secondary btn-small"
-                          style={{ padding: '2px 10px', fontSize: '1.2em', lineHeight: 1 }}
-                          onClick={() => handleSettingsChange({ calorieTrackerX: (settings.calorieTrackerX || 0) - 10 })}
-                        >
-                          ◀
-                        </button>
-                        <button
-                          className="btn btn-secondary btn-small"
-                          style={{ padding: '2px 8px', fontSize: '0.7em', lineHeight: 1 }}
-                          onClick={() => handleSettingsChange({ calorieTrackerX: 0, calorieTrackerY: 0, calorieTrackerScale: 1 })}
-                        >
-                          Reset
-                        </button>
-                        <button
-                          className="btn btn-secondary btn-small"
-                          style={{ padding: '2px 10px', fontSize: '1.2em', lineHeight: 1 }}
-                          onClick={() => handleSettingsChange({ calorieTrackerX: (settings.calorieTrackerX || 0) + 10 })}
-                        >
-                          ▶
-                        </button>
-                      </div>
-
-                      {/* Down Button */}
-                      <button
-                        className="btn btn-secondary btn-small"
-                        style={{ padding: '2px 10px', fontSize: '1.2em', lineHeight: 1 }}
-                        onClick={() => handleSettingsChange({ calorieTrackerY: (settings.calorieTrackerY || 0) - 10 })}
-                      >
-                        ▼
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </>
-            )}
+                  </AdminSubcard>
+                </>
+              )}
+            </div>
           </CollapsibleSection>
 
           {/* Distance Goal Progress Bar Section */}
@@ -3137,26 +3058,28 @@ export default function AdminPage() {
               </span>
             }
             headerRight={
-              <label className="checkbox-label" style={{ margin: 0 }}>
-                <input
-                  type="checkbox"
-                  checked={settings.showDistanceTracker ?? false}
-                  onChange={(e) => handleSettingsChange({ showDistanceTracker: e.target.checked })}
-                  className="checkbox-input"
-                />
-                <span className="checkbox-text" style={{ fontSize: '0.85em' }}>Show on overlay</span>
-              </label>
+              <AdminHeaderPill
+                active={Boolean(settings.showDistanceTracker)}
+                label={
+                  settings.showDistanceTracker
+                    ? `On · ${settings.distanceMode === 'destination' ? 'GPS Dest' : 'Manual'}`
+                    : 'Off'
+                }
+              />
             }
             isCollapsed={isSectionCollapsed('distance')}
             onToggle={() => toggleSection('distance')}
           >
-
-            <div className="setting-group" style={{ marginBottom: settings.showDistanceTracker ? '14px' : 0 }}>
-              <p className="setting-description" style={{ fontSize: '0.86em', opacity: 0.72, margin: 0 }}>
-                Displays an animated glassmorphic progress bar overlay as you walk, skate, or travel to your destination.
-                {!settings.showDistanceTracker && ' Toggle "Show on overlay" above to enable and configure it.'}
-              </p>
-            </div>
+            <div className="ltw-stack">
+              <AdminSubcard highlight={Boolean(settings.showDistanceTracker)}>
+                <ToggleSwitchRow
+                  plain
+                  title="🛼 Show Distance Goal Progress Bar"
+                  description="Animated progress bar overlay tracking distance as you walk, skate, or travel toward a goal."
+                  checked={settings.showDistanceTracker ?? false}
+                  onChange={(checked) => handleSettingsChange({ showDistanceTracker: checked })}
+                />
+              </AdminSubcard>
 
             {settings.showDistanceTracker && (
               <>
@@ -3172,27 +3095,27 @@ export default function AdminPage() {
                   const missingStartInDest = isDest && (settings.startLat == null || settings.startLon == null);
 
                   return (
-                    <div style={{ marginBottom: '20px', padding: '16px', background: 'rgba(0, 0, 0, 0.4)', borderRadius: '12px', border: '1px solid rgba(255, 255, 255, 0.1)' }}>
-                      <div style={{ fontSize: '0.85em', fontWeight: 'bold', color: 'rgba(255, 255, 255, 0.6)', marginBottom: '12px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-                          <span>LIVE OVERLAY PREVIEW</span>
-                          <button
-                            className="btn btn-primary btn-small"
-                            disabled={isTestingFillAnimation}
-                            onClick={runTestFillAnimation}
-                            style={{ padding: '3px 10px', fontSize: '0.8em', background: '#00ff66', color: '#000', fontWeight: 'bold', cursor: 'pointer' }}
-                          >
-                            {isTestingFillAnimation ? '⏳ Filling Preview...' : '🎬 Test Fill Animation'}
-                          </button>
-                          {missingStartInDest && (
-                            <span style={{ fontSize: '0.78em', color: '#38bdf8', fontWeight: 500 }}>
-                              Waiting for Start Coords (auto-captures on first GPS update)
-                            </span>
-                          )}
-                        </div>
-                        <span>{pct.toFixed(1)}% ({remaining.toFixed(1)} {unit} left)</span>
+                    <AdminSubcard
+                      title="👁️ Live Overlay Preview"
+                      badge={`${pct.toFixed(1)}% · ${remaining.toFixed(1)} ${unit} left`}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-small"
+                          disabled={isTestingFillAnimation}
+                          onClick={runTestFillAnimation}
+                          style={{ padding: '4px 12px', fontSize: '0.8em', background: '#00ff66', color: '#000', fontWeight: 'bold', cursor: 'pointer' }}
+                        >
+                          {isTestingFillAnimation ? '⏳ Filling Preview...' : '🎬 Test Fill Animation'}
+                        </button>
+                        {missingStartInDest && (
+                          <span style={{ fontSize: '0.78em', color: '#38bdf8', fontWeight: 500 }}>
+                            Waiting for Start Coords (auto-captures on first GPS update)
+                          </span>
+                        )}
                       </div>
-                      <div style={{ padding: '10px 0', overflowX: 'auto', display: 'flex', justifyContent: 'center' }}>
+                      <div style={{ padding: '10px 12px', background: 'rgba(0, 0, 0, 0.35)', borderRadius: '10px', overflowX: 'auto', display: 'flex', justifyContent: 'center' }}>
                         <DistanceTracker
                           current={previewCurrent}
                           goal={previewGoal}
@@ -3213,30 +3136,24 @@ export default function AdminPage() {
                           isDestinationMode={isDest}
                         />
                       </div>
-                    </div>
+                    </AdminSubcard>
                   );
                 })()}
 
-                {/* Mode Selector: Manual vs GPS Destination */}
-                <div className="setting-group" style={{ background: 'rgba(255, 255, 255, 0.04)', padding: '16px', borderRadius: '10px', marginBottom: '16px' }}>
-                  <label className="group-label" style={{ marginBottom: '10px', color: '#00ff66', fontWeight: 'bold' }}>📍 Tracking Mode</label>
-                  <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-                    <button
-                      className={`btn ${settings.distanceMode !== 'destination' ? 'btn-primary' : 'btn-secondary'}`}
-                      onClick={() => handleSettingsChange({ distanceMode: 'manual' })}
-                      style={{ flex: 1, minWidth: '160px', padding: '10px', fontWeight: 'bold' }}
-                    >
-                      📊 Manual / Step Counter
-                    </button>
-                    <button
-                      className={`btn ${settings.distanceMode === 'destination' ? 'btn-primary' : 'btn-secondary'}`}
-                      onClick={() => handleSettingsChange({ distanceMode: 'destination' })}
-                      style={{ flex: 1, minWidth: '160px', padding: '10px', fontWeight: 'bold' }}
-                    >
-                      🎯 Realtime GPS Destination
-                    </button>
-                  </div>
-                </div>
+                {/* Mode Selector */}
+                <AdminSubcard
+                  title="📍 Tracking Mode"
+                  badge={settings.distanceMode === 'destination' ? 'GPS Destination' : 'Manual Counter'}
+                >
+                  <RadioGroup
+                    value={settings.distanceMode === 'destination' ? 'destination' : 'manual'}
+                    onChange={(value) => handleSettingsChange({ distanceMode: value as 'manual' | 'destination' })}
+                    options={[
+                      { value: 'manual', label: 'Manual / Step Counter', icon: '📊', description: 'Track distance manually or via GPS' },
+                      { value: 'destination', label: 'Realtime GPS Destination', icon: '🎯', description: 'Progress toward map coordinates' }
+                    ]}
+                  />
+                </AdminSubcard>
 
                 {/* GPS Destination Target Controls */}
                 {settings.distanceMode === 'destination' ? (
@@ -3605,16 +3522,13 @@ export default function AdminPage() {
                     </div>
 
                     {/* Auto-set start location toggle */}
-                    <div style={{ marginTop: '12px', paddingTop: '10px', borderTop: '1px solid rgba(255,255,255,0.08)' }}>
-                      <label className="checkbox-label">
-                        <input
-                          type="checkbox"
-                          checked={settings.autoSetStartOnGps ?? true}
-                          onChange={(e) => handleSettingsChange({ autoSetStartOnGps: e.target.checked })}
-                          className="checkbox-input"
-                        />
-                        <span className="checkbox-text" style={{ fontSize: '0.88em' }}>Auto-set Start Coords from first RealtimeIRL GPS signal when starting stream</span>
-                      </label>
+                    <div style={{ marginTop: '12px' }}>
+                      <ToggleSwitchRow
+                        title="Auto-set Start Coords on Go Live"
+                        description="Captures the first RealtimeIRL GPS signal when your stream starts."
+                        checked={settings.autoSetStartOnGps ?? true}
+                        onChange={(checked) => handleSettingsChange({ autoSetStartOnGps: checked })}
+                      />
                     </div>
                   </div>
                 ) : (
@@ -3704,215 +3618,156 @@ export default function AdminPage() {
                       </div>
                     </div>
 
-                    {/* Auto GPS Checkbox */}
-                    <div style={{ marginTop: '14px', paddingTop: '12px', borderTop: '1px solid rgba(255, 255, 255, 0.08)' }}>
-                      <label className="checkbox-label">
-                        <input
-                          type="checkbox"
-                          checked={settings.distanceAutoGps ?? false}
-                          onChange={(e) => handleSettingsChange({ distanceAutoGps: e.target.checked })}
-                          className="checkbox-input"
-                        />
-                        <span className="checkbox-text" style={{ fontSize: '0.9em' }}>Auto-increment distance from live GPS movement</span>
-                      </label>
+                    {/* Auto GPS Toggle */}
+                    <div style={{ marginTop: '14px' }}>
+                      <ToggleSwitchRow
+                        title="🛰️ Auto-increment Distance from Live GPS"
+                        description="Automatically adds distance as your GPS position moves."
+                        checked={settings.distanceAutoGps ?? false}
+                        onChange={(checked) => handleSettingsChange({ distanceAutoGps: checked })}
+                      />
                     </div>
                   </div>
                 )}
 
-                {/* Customization: Title & Icon */}
-                <div className="setting-group" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '14px' }}>
-                  <div>
-                    <label className="group-label">Title / Subtitle Label</label>
-                    <input
-                      type="text"
-                      placeholder="Leave blank for no title (e.g. DAY 6/14)"
-                      value={settings.distanceTitle || ''}
-                      onChange={(e) => handleSettingsChange({ distanceTitle: e.target.value })}
-                      className="text-input"
-                      style={{ width: '100%' }}
-                    />
-                  </div>
-
-                  <div>
-                    <label className="group-label">Activity Icon</label>
-                    <div style={{ display: 'flex', gap: '8px' }}>
+                {/* Customization: Title, Icon, Theme & Labels */}
+                <AdminSubcard title="🎨 Title, Style & Overlay Labels">
+                  <div className="ltw-field-grid">
+                    <div>
+                      <label className="group-label">Title / Subtitle Label</label>
                       <input
                         type="text"
-                        placeholder="🛼"
-                        value={settings.distanceIcon || ''}
-                        onChange={(e) => handleSettingsChange({ distanceIcon: e.target.value })}
+                        placeholder="Leave blank for no title (e.g. DAY 6/14)"
+                        value={settings.distanceTitle || ''}
+                        onChange={(e) => handleSettingsChange({ distanceTitle: e.target.value })}
                         className="text-input"
-                        style={{ width: '60px', textAlign: 'center', fontSize: '1.2em' }}
-                      />
-                      <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap', flex: 1 }}>
-                        {['🛼', '🚶', '🏃', '🚲', '🥾', '📍', '🏆'].map((presetIcon) => (
-                          <button
-                            key={presetIcon}
-                            className={`btn btn-small ${settings.distanceIcon === presetIcon ? 'btn-primary' : 'btn-secondary'}`}
-                            onClick={() => handleSettingsChange({ distanceIcon: presetIcon })}
-                            style={{ padding: '4px 8px', fontSize: '1.1em' }}
-                          >
-                            {presetIcon}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Style & Color Theme */}
-                <div className="setting-group" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '14px' }}>
-                  <div>
-                    <label className="group-label">Color Accent</label>
-                    <select
-                      value={settings.distanceColor || 'neon-green'}
-                      onChange={(e) => handleSettingsChange({ distanceColor: e.target.value as any })}
-                      className="text-input"
-                      style={{ width: '100%' }}
-                    >
-                      <option value="neon-green">🟢 Neon Green (Default)</option>
-                      <option value="electric-blue">🔵 Electric Blue</option>
-                      <option value="cyber-pink">🩷 Cyber Pink</option>
-                      <option value="sunset-orange">🟠 Sunset Orange</option>
-                      <option value="gold">🟡 Gold / Trophy</option>
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="group-label">Visual Style</label>
-                    <select
-                      value={settings.distanceStyle || 'default'}
-                      onChange={(e) => handleSettingsChange({ distanceStyle: e.target.value as any })}
-                      className="text-input"
-                      style={{ width: '100%' }}
-                    >
-                      <option value="default">✨ Glass Pill (Standard)</option>
-                      <option value="compact">⚡ Compact Pill</option>
-                      <option value="cyberpunk">🤖 Cyberpunk Neon HUD</option>
-                      <option value="minimal-bar">🧹 Minimal Slim Bar</option>
-                      <option value="borderless">🔲 Borderless Glass</option>
-                      <option value="no-background">👻 Frameless (Transparent)</option>
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="group-label">Font Style</label>
-                    <select
-                      value={settings.distanceFont || 'default'}
-                      onChange={(e) => handleSettingsChange({ distanceFont: e.target.value as any })}
-                      className="text-input"
-                      style={{ width: '100%' }}
-                    >
-                      <option value="default">Default Monospace</option>
-                      <option value="neon">Playful (Comic)</option>
-                      <option value="retro">Retro Arcade Pixel</option>
-                      <option value="bold">Bold Thick</option>
-                      <option value="impact">Impact Condensed</option>
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="group-label">Overlay Labels</label>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                      <label className="checkbox-label" style={{ padding: '8px 12px', background: 'rgba(255,255,255,0.05)', border: '1px solid var(--border-color)', borderRadius: '6px', display: 'flex', alignItems: 'center', cursor: 'pointer', margin: 0 }}>
-                        <input
-                          type="checkbox"
-                          checked={settings.distanceShowCurrentLocation ?? true}
-                          onChange={(e) => handleSettingsChange({ distanceShowCurrentLocation: e.target.checked })}
-                          className="checkbox-input"
-                        />
-                        <span className="checkbox-text" style={{ fontSize: '0.85em', color: '#fff' }}>
-                          Include Live Current Area (IN: ...)
-                        </span>
-                      </label>
-                      <label className="checkbox-label" style={{ padding: '8px 12px', background: 'rgba(255,255,255,0.05)', border: '1px solid var(--border-color)', borderRadius: '6px', display: 'flex', alignItems: 'center', cursor: 'pointer', margin: 0 }}>
-                        <input
-                          type="checkbox"
-                          checked={settings.distanceShowRemaining ?? true}
-                          onChange={(e) => handleSettingsChange({ distanceShowRemaining: e.target.checked })}
-                          className="checkbox-input"
-                        />
-                        <span className="checkbox-text" style={{ fontSize: '0.85em', color: '#fff' }}>
-                          Show Remaining Distance (e.g. 2.4 mi left)
-                        </span>
-                      </label>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Scale and Position Controls */}
-                <div className="setting-group">
-                  <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap', padding: '14px', background: 'rgba(255,255,255,0.05)', borderRadius: '8px' }}>
-                    {/* Scale Control */}
-                    <div style={{ flex: 1, minWidth: '150px' }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
-                        <label style={{ fontSize: '0.85em', opacity: 0.8 }}>Scale</label>
-                        <span style={{ fontSize: '0.85em', fontWeight: 'bold' }}>{Math.round((settings.distanceScale || 1) * 100)}%</span>
-                      </div>
-                      <input
-                        type="range"
-                        min="0.5"
-                        max="2.0"
-                        step="0.05"
-                        value={settings.distanceScale || 1}
-                        onChange={(e) => handleSettingsChange({ distanceScale: parseFloat(e.target.value) })}
                         style={{ width: '100%' }}
                       />
                     </div>
 
-                    {/* Position Controls (D-Pad) */}
-                    <div style={{ flex: 1, minWidth: '180px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px' }}>
-                      <label style={{ fontSize: '0.85em', opacity: 0.8, marginBottom: '2px' }}>
-                        Position ({settings.distanceX || 0}, {settings.distanceY || 0})
-                      </label>
-
-                      {/* Up Button */}
-                      <button
-                        className="btn btn-secondary btn-small"
-                        style={{ padding: '2px 10px', fontSize: '1.2em', lineHeight: 1 }}
-                        onClick={() => handleSettingsChange({ distanceY: (settings.distanceY || 0) - 10 })}
-                      >
-                        ▲
-                      </button>
-
-                      {/* Left, Reset, Right */}
-                      <div style={{ display: 'flex', gap: '4px' }}>
-                        <button
-                          className="btn btn-secondary btn-small"
-                          style={{ padding: '2px 10px', fontSize: '1.2em', lineHeight: 1 }}
-                          onClick={() => handleSettingsChange({ distanceX: (settings.distanceX || 0) - 10 })}
-                        >
-                          ◀
-                        </button>
-                        <button
-                          className="btn btn-secondary btn-small"
-                          style={{ padding: '2px 8px', fontSize: '0.7em', lineHeight: 1 }}
-                          onClick={() => handleSettingsChange({ distanceX: 0, distanceY: 0, distanceScale: 1 })}
-                        >
-                          Reset
-                        </button>
-                        <button
-                          className="btn btn-secondary btn-small"
-                          style={{ padding: '2px 10px', fontSize: '1.2em', lineHeight: 1 }}
-                          onClick={() => handleSettingsChange({ distanceX: (settings.distanceX || 0) + 10 })}
-                        >
-                          ▶
-                        </button>
+                    <div>
+                      <label className="group-label">Activity Icon</label>
+                      <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                        <input
+                          type="text"
+                          placeholder="🛼"
+                          value={settings.distanceIcon || ''}
+                          onChange={(e) => handleSettingsChange({ distanceIcon: e.target.value })}
+                          className="text-input"
+                          style={{ width: '56px', textAlign: 'center', fontSize: '1.15em' }}
+                        />
+                        <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap', flex: 1 }}>
+                          {['🛼', '🚶', '🏃', '🚲', '🥾', '📍', '🏆'].map((presetIcon) => (
+                            <button
+                              key={presetIcon}
+                              type="button"
+                              className={`btn btn-small ${settings.distanceIcon === presetIcon ? 'btn-primary' : 'btn-secondary'}`}
+                              onClick={() => handleSettingsChange({ distanceIcon: presetIcon })}
+                              style={{ padding: '4px 8px', fontSize: '1.05em' }}
+                            >
+                              {presetIcon}
+                            </button>
+                          ))}
+                        </div>
                       </div>
-
-                      {/* Down Button */}
-                      <button
-                        className="btn btn-secondary btn-small"
-                        style={{ padding: '2px 10px', fontSize: '1.2em', lineHeight: 1 }}
-                        onClick={() => handleSettingsChange({ distanceY: (settings.distanceY || 0) + 10 })}
-                      >
-                        ▼
-                      </button>
                     </div>
                   </div>
-                </div>
+
+                  <div className="ltw-field-grid">
+                    <div>
+                      <label className="group-label">Color Accent</label>
+                      <select
+                        value={settings.distanceColor || 'neon-green'}
+                        onChange={(e) => handleSettingsChange({ distanceColor: e.target.value as any })}
+                        className="text-input"
+                        style={{ width: '100%' }}
+                      >
+                        <option value="neon-green">🟢 Neon Green (Default)</option>
+                        <option value="electric-blue">🔵 Electric Blue</option>
+                        <option value="cyber-pink">🩷 Cyber Pink</option>
+                        <option value="sunset-orange">🟠 Sunset Orange</option>
+                        <option value="gold">🟡 Gold / Trophy</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="group-label">Visual Style</label>
+                      <select
+                        value={settings.distanceStyle || 'default'}
+                        onChange={(e) => handleSettingsChange({ distanceStyle: e.target.value as any })}
+                        className="text-input"
+                        style={{ width: '100%' }}
+                      >
+                        <option value="default">✨ Glass Pill (Standard)</option>
+                        <option value="compact">⚡ Compact Pill</option>
+                        <option value="cyberpunk">🤖 Cyberpunk Neon HUD</option>
+                        <option value="minimal-bar">🧹 Minimal Slim Bar</option>
+                        <option value="borderless">🔲 Borderless Glass</option>
+                        <option value="no-background">👻 Frameless (Transparent)</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="group-label">Font Style</label>
+                      <select
+                        value={settings.distanceFont || 'default'}
+                        onChange={(e) => handleSettingsChange({ distanceFont: e.target.value as any })}
+                        className="text-input"
+                        style={{ width: '100%' }}
+                      >
+                        <option value="default">Default Monospace</option>
+                        <option value="neon">Playful (Comic)</option>
+                        <option value="retro">Retro Arcade Pixel</option>
+                        <option value="bold">Bold Thick</option>
+                        <option value="impact">Impact Condensed</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="ltw-toggle-stack">
+                    <ToggleSwitchRow
+                      title="📍 Include Live Current Area"
+                      description="Shows your live neighbourhood/city prefix (IN: ...) on the bar."
+                      checked={settings.distanceShowCurrentLocation ?? true}
+                      onChange={(checked) => handleSettingsChange({ distanceShowCurrentLocation: checked })}
+                    />
+                    <ToggleSwitchRow
+                      title="⏳ Show Remaining Distance"
+                      description="Displays how much distance remains (e.g. 2.4 mi left)."
+                      checked={settings.distanceShowRemaining ?? true}
+                      onChange={(checked) => handleSettingsChange({ distanceShowRemaining: checked })}
+                    />
+                  </div>
+                </AdminSubcard>
+
+                {/* Scale and Position Controls */}
+                <AdminSubcard title="📐 Overlay Scale & Position">
+                  <div className="ltw-layout-pair">
+                    <ScaleSliderBox
+                      title="🔍 Bar Scale"
+                      value={settings.distanceScale || 1}
+                      min={0.5}
+                      max={2.0}
+                      step={0.05}
+                      defaultValue={1.0}
+                      minLabel="50%"
+                      midLabel="100%"
+                      maxLabel="200%"
+                      onChange={(val) => handleSettingsChange({ distanceScale: val })}
+                    />
+                    <PositionDPadBox
+                      label="📍 Bar Offset"
+                      x={settings.distanceX || 0}
+                      y={settings.distanceY || 0}
+                      yUpSign={-1}
+                      onChange={(nextX, nextY) => handleSettingsChange({ distanceX: nextX, distanceY: nextY })}
+                      onReset={() => handleSettingsChange({ distanceX: 0, distanceY: 0, distanceScale: 1 })}
+                    />
+                  </div>
+                </AdminSubcard>
               </>
             )}
+            </div>
           </CollapsibleSection>
 
           {/* Donation Goals & StreamElements Section */}
@@ -3922,115 +3777,76 @@ export default function AdminPage() {
             icon="💰"
             hidden={!isSectionVisible('donation')}
             headerRight={
-              <label className="checkbox-label" style={{ margin: 0 }}>
-                <input
-                  type="checkbox"
-                  checked={settings.showDonationGoals ?? false}
-                  onChange={(e) => handleSettingsChange({ showDonationGoals: e.target.checked })}
-                  className="checkbox-input"
-                />
-                <span className="checkbox-text" style={{ fontSize: '0.85em' }}>Show on overlay</span>
-              </label>
+              <AdminHeaderPill
+                active={Boolean(settings.showDonationGoals)}
+                label={
+                  settings.showDonationGoals
+                    ? `On · ${(settings.donationGoals || []).length} Goal${(settings.donationGoals || []).length === 1 ? '' : 's'}`
+                    : 'Off'
+                }
+              />
             }
             isCollapsed={isSectionCollapsed('donation')}
             onToggle={() => toggleSection('donation')}
           >
+            <div className="ltw-stack">
+              <AdminSubcard highlight={Boolean(settings.showDonationGoals)}>
+                <ToggleSwitchRow
+                  plain
+                  title="💰 Show Donation Goals Overlay"
+                  description="Display active tip/StreamElements progress bars on your stream."
+                  checked={settings.showDonationGoals ?? false}
+                  onChange={(checked) => handleSettingsChange({ showDonationGoals: checked })}
+                />
+              </AdminSubcard>
 
             {settings.showDonationGoals && (
               <>
-                <div className="setting-group" style={{ marginBottom: '16px' }}>
-                  <label className="input-label" style={{ fontSize: '0.85em', display: 'block' }}>Custom Goal Prefix Text</label>
-                  <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                <AdminSubcard title="🏷️ Prefix & Layout">
+                  <div>
+                    <label className="group-label">Custom Goal Prefix Text</label>
                     <input
                       type="text"
                       className="text-input"
                       value={settings.donoGoalText ?? 'DONO GOAL:'}
                       onChange={(e) => handleSettingsChange({ donoGoalText: e.target.value })}
                       placeholder="e.g. DONO GOAL: or leave empty to hide"
-                      style={{ flex: 1, padding: '8px', fontSize: '0.9em' }}
+                      style={{ width: '100%' }}
+                    />
+                    <div className="ltw-row-desc" style={{ marginTop: '4px' }}>
+                      Appears before each goal name. Leave blank to hide the prefix.
+                    </div>
+                  </div>
+
+                  <div className="ltw-layout-pair">
+                    <ScaleSliderBox
+                      title="🔍 Overlay Scale"
+                      value={settings.donationGoalsScale || 1}
+                      min={0.3}
+                      max={3.0}
+                      step={0.1}
+                      defaultValue={1.0}
+                      minLabel="30%"
+                      midLabel="100%"
+                      maxLabel="300%"
+                      onChange={(val) => handleSettingsChange({ donationGoalsScale: val })}
+                    />
+                    <PositionDPadBox
+                      label="📍 Position Offset"
+                      x={settings.donationGoalsX || 0}
+                      y={settings.donationGoalsY || 0}
+                      yUpSign={-1}
+                      onChange={(nextX, nextY) => handleSettingsChange({ donationGoalsX: nextX, donationGoalsY: nextY })}
+                      onReset={() => handleSettingsChange({ donationGoalsX: 0, donationGoalsY: 0 })}
                     />
                   </div>
-                  <p className="setting-description" style={{ marginLeft: '28px', fontSize: '0.8em', opacity: 0.6, marginTop: '4px' }}>
-                    This text appears before the goal name. Clear it to remove the prefix entirely.
-                  </p>
-                </div>
-
-                {/* Scale & Position Controls */}
-                <div className="setting-group" style={{ borderBottom: '1px solid var(--border-color)', paddingBottom: '16px', marginBottom: '16px' }}>
-                  <h3 style={{ fontSize: '1.05em', marginBottom: '12px', opacity: 0.9 }}>Layout & Scale</h3>
-                  <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap', padding: '12px', background: 'rgba(255,255,255,0.05)', borderRadius: '8px' }}>
-                    {/* Scale Control */}
-                    <div style={{ flex: 1, minWidth: '150px' }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
-                        <label style={{ fontSize: '0.85em', opacity: 0.8 }}>Overlay Scale</label>
-                        <span style={{ fontSize: '0.85em' }}>{Math.round((settings.donationGoalsScale || 1) * 100)}%</span>
-                      </div>
-                      <input
-                        type="range"
-                        min="0.3"
-                        max="3.0"
-                        step="0.1"
-                        value={settings.donationGoalsScale || 1}
-                        onChange={(e) => handleSettingsChange({ donationGoalsScale: parseFloat(e.target.value) })}
-                        style={{ width: '100%' }}
-                      />
-                    </div>
-
-                    {/* Position Controls (D-Pad) */}
-                    <div style={{ flex: 1, minWidth: '180px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px' }}>
-                      <label style={{ fontSize: '0.85em', opacity: 0.8, marginBottom: '2px' }}>Position ({settings.donationGoalsX || 0}, {settings.donationGoalsY || 0})</label>
-                      
-                      {/* Up Button */}
-                      <button
-                        className="btn btn-secondary btn-small"
-                        style={{ padding: '2px 10px', fontSize: '1.2em', lineHeight: 1 }}
-                        onClick={() => handleSettingsChange({ donationGoalsY: (settings.donationGoalsY || 0) - 10 })}
-                      >
-                        ▲
-                      </button>
-
-                      {/* Left, Reset, Right */}
-                      <div style={{ display: 'flex', gap: '4px' }}>
-                        <button
-                          className="btn btn-secondary btn-small"
-                          style={{ padding: '2px 10px', fontSize: '1.2em', lineHeight: 1 }}
-                          onClick={() => handleSettingsChange({ donationGoalsX: (settings.donationGoalsX || 0) - 10 })}
-                        >
-                          ◀
-                        </button>
-                        <button
-                          className="btn btn-secondary btn-small"
-                          style={{ padding: '2px 8px', fontSize: '0.7em', lineHeight: 1 }}
-                          onClick={() => handleSettingsChange({ donationGoalsX: 0, donationGoalsY: 0 })}
-                        >
-                          Reset
-                        </button>
-                        <button
-                          className="btn btn-secondary btn-small"
-                          style={{ padding: '2px 10px', fontSize: '1.2em', lineHeight: 1 }}
-                          onClick={() => handleSettingsChange({ donationGoalsX: (settings.donationGoalsX || 0) + 10 })}
-                        >
-                          ▶
-                        </button>
-                      </div>
-
-                      {/* Down Button */}
-                      <button
-                        className="btn btn-secondary btn-small"
-                        style={{ padding: '2px 10px', fontSize: '1.2em', lineHeight: 1 }}
-                        onClick={() => handleSettingsChange({ donationGoalsY: (settings.donationGoalsY || 0) + 10 })}
-                      >
-                        ▼
-                      </button>
-                    </div>
-                  </div>
-                </div>
-
-
+                </AdminSubcard>
 
                 {/* Goals List & Creator */}
-                <div className="setting-group">
-                  <h3 style={{ fontSize: '1.05em', marginBottom: '12px', opacity: 0.9 }}>Goals List</h3>
+                <AdminSubcard
+                  title="🎯 Goals List"
+                  badge={`${(settings.donationGoals || []).length} total`}
+                >
                   
                   {/* Create Goal Input Form */}
                   <div style={{ display: 'flex', gap: '8px', marginBottom: '16px', flexWrap: 'wrap', alignItems: 'flex-start' }}>
@@ -4250,9 +4066,10 @@ export default function AdminPage() {
                       No active donation goals. Create one above!
                     </div>
                   )}
-                </div>
+                </AdminSubcard>
               </>
             )}
+            </div>
           </CollapsibleSection>
 
           {/* Sub Goals Section */}
@@ -4262,23 +4079,32 @@ export default function AdminPage() {
             icon="🔔"
             hidden={!isSectionVisible('subgoals')}
             headerRight={
-              <label className="checkbox-label" style={{ margin: 0 }}>
-                <input
-                  type="checkbox"
-                  checked={settings.showSubGoals ?? false}
-                  onChange={(e) => handleSettingsChange({ showSubGoals: e.target.checked })}
-                  className="checkbox-input"
-                />
-                <span className="checkbox-text" style={{ fontSize: '0.85em' }}>Show on overlay</span>
-              </label>
+              <AdminHeaderPill
+                active={Boolean(settings.showSubGoals)}
+                label={
+                  settings.showSubGoals
+                    ? `On · ${settings.totalSubCurrent || 0}/${settings.totalSubGoal || 50}`
+                    : 'Off'
+                }
+              />
             }
             isCollapsed={isSectionCollapsed('subgoals')}
             onToggle={() => toggleSection('subgoals')}
           >
+            <div className="ltw-stack">
+              <AdminSubcard highlight={Boolean(settings.showSubGoals)}>
+                <ToggleSwitchRow
+                  plain
+                  title="🔔 Show Twitch Sub Goals Overlay"
+                  description="Display total & daily Twitch subscriber progress meters."
+                  checked={settings.showSubGoals ?? false}
+                  onChange={(checked) => handleSettingsChange({ showSubGoals: checked })}
+                />
+              </AdminSubcard>
 
             {settings.showSubGoals && (
               <>
-                
+                <AdminSubcard title="🔢 Sub Counters & Targets">
                 <div className="settings-grid">
                   {/* Total Sub Goal */}
                   <div className="setting-group">
@@ -4484,16 +4310,13 @@ export default function AdminPage() {
                     </div>
                   </div>
                 </div>
-              
-              {/* Scale & Position Controls */}
-              <div className="setting-group" style={{ marginTop: '16px', borderTop: '1px solid var(--border-color)', paddingTop: '16px' }}>
-                <h3 style={{ fontSize: '1.05em', marginBottom: '12px', opacity: 0.9 }}>Layout & Scale</h3>
-                <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap', padding: '12px', background: 'rgba(255,255,255,0.05)', borderRadius: '8px' }}>
-                  {/* Style Control */}
-                  <div style={{ flex: '1 1 180px', minWidth: '175px' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
-                      <label style={{ fontSize: '0.85em', opacity: 0.8 }}>Display Style</label>
-                    </div>
+                </AdminSubcard>
+
+              {/* Design & Layout Card */}
+              <AdminSubcard title="🎨 Design, Appearance & Position">
+                <div className="ltw-field-grid">
+                  <div>
+                    <label className="group-label">Display Style</label>
                     <select
                       value={settings.subGoalsStyle || 'default'}
                       onChange={(e) => handleSettingsChange({ subGoalsStyle: e.target.value as any })}
@@ -4505,11 +4328,8 @@ export default function AdminPage() {
                     </select>
                   </div>
 
-                  {/* Font Control */}
-                  <div style={{ flex: '1 1 170px', minWidth: '165px' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
-                      <label style={{ fontSize: '0.85em', opacity: 0.8 }}>Font Style</label>
-                    </div>
+                  <div>
+                    <label className="group-label">Font Style</label>
                     <select
                       value={settings.subGoalsFont || 'default'}
                       onChange={(e) => handleSettingsChange({ subGoalsFont: e.target.value as any })}
@@ -4523,107 +4343,49 @@ export default function AdminPage() {
                       <option value="impact" style={{ fontFamily: 'Impact, sans-serif' }}>Impact (Condensed)</option>
                     </select>
                   </div>
-
-                  {/* Background Toggle for Sub Goals */}
-                  <div style={{ flex: '0 0 140px', minWidth: '130px' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
-                      <label style={{ fontSize: '0.85em', opacity: 0.8 }}>Background</label>
-                    </div>
-                    <label className="checkbox-label" style={{ padding: '6px 12px', background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', borderRadius: '6px', display: 'flex', alignItems: 'center', cursor: 'pointer', height: '38px' }}>
-                      <input
-                        type="checkbox"
-                        checked={settings.subGoalsShowBackground ?? true}
-                        onChange={(e) => handleSettingsChange({ subGoalsShowBackground: e.target.checked })}
-                        className="checkbox-input"
-                      />
-                      <span className="checkbox-text" style={{ fontSize: '0.88em', color: '#fff' }}>Show Box</span>
-                    </label>
-                  </div>
-
-                  {/* Text Stroke Control */}
-                  <div style={{ flex: '0 0 140px', minWidth: '130px' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
-                      <label style={{ fontSize: '0.85em', opacity: 0.8 }}>Text Outline</label>
-                    </div>
-                    <label className="checkbox-label" style={{ padding: '6px 12px', background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', borderRadius: '6px', display: 'flex', alignItems: 'center', cursor: 'pointer', height: '38px' }}>
-                      <input
-                        type="checkbox"
-                        checked={settings.subGoalsShowStroke ?? true}
-                        onChange={(e) => handleSettingsChange({ subGoalsShowStroke: e.target.checked })}
-                        className="checkbox-input"
-                      />
-                      <span className="checkbox-text" style={{ fontSize: '0.88em', color: '#fff' }}>Drop Shadow</span>
-                    </label>
-                  </div>
-
-                  {/* Scale Control */}
-                  <div style={{ flex: 1, minWidth: '150px' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
-                      <label style={{ fontSize: '0.85em', opacity: 0.8 }}>Overlay Scale</label>
-                      <span style={{ fontSize: '0.85em' }}>{Math.round((settings.subGoalsScale || 1) * 100)}%</span>
-                    </div>
-                    <input
-                      type="range"
-                      min="0.3"
-                      max="3.0"
-                      step="0.1"
-                      value={settings.subGoalsScale || 1}
-                      onChange={(e) => handleSettingsChange({ subGoalsScale: parseFloat(e.target.value) })}
-                      style={{ width: '100%' }}
-                    />
-                  </div>
-
-                  {/* Position Controls (D-Pad) */}
-                  <div style={{ flex: 1, minWidth: '180px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px' }}>
-                    <label style={{ fontSize: '0.85em', opacity: 0.8, marginBottom: '2px' }}>Position ({settings.subGoalsX || 0}, {settings.subGoalsY || 0})</label>
-                    
-                    {/* Up Button */}
-                    <button
-                      className="btn btn-secondary btn-small"
-                      style={{ padding: '2px 10px', fontSize: '1.2em', lineHeight: 1 }}
-                      onClick={() => handleSettingsChange({ subGoalsY: (settings.subGoalsY || 0) - 10 })}
-                    >
-                      ▲
-                    </button>
-
-                    {/* Left, Reset, Right */}
-                    <div style={{ display: 'flex', gap: '4px' }}>
-                      <button
-                        className="btn btn-secondary btn-small"
-                        style={{ padding: '2px 10px', fontSize: '1.2em', lineHeight: 1 }}
-                        onClick={() => handleSettingsChange({ subGoalsX: (settings.subGoalsX || 0) - 10 })}
-                      >
-                        ◀
-                      </button>
-                      <button
-                        className="btn btn-secondary btn-small"
-                        style={{ padding: '2px 8px', fontSize: '0.7em', lineHeight: 1 }}
-                        onClick={() => handleSettingsChange({ subGoalsX: 0, subGoalsY: 0 })}
-                      >
-                        Reset
-                      </button>
-                      <button
-                        className="btn btn-secondary btn-small"
-                        style={{ padding: '2px 10px', fontSize: '1.2em', lineHeight: 1 }}
-                        onClick={() => handleSettingsChange({ subGoalsX: (settings.subGoalsX || 0) + 10 })}
-                      >
-                        ▶
-                      </button>
-                    </div>
-
-                    {/* Down Button */}
-                    <button
-                      className="btn btn-secondary btn-small"
-                      style={{ padding: '2px 10px', fontSize: '1.2em', lineHeight: 1 }}
-                      onClick={() => handleSettingsChange({ subGoalsY: (settings.subGoalsY || 0) + 10 })}
-                    >
-                      ▼
-                    </button>
-                  </div>
                 </div>
-              </div>
+
+                <div className="ltw-toggle-stack">
+                  <ToggleSwitchRow
+                    title="🎨 Show Card Background"
+                    description="Render a dark container card behind sub progress counters."
+                    checked={settings.subGoalsShowBackground ?? true}
+                    onChange={(checked) => handleSettingsChange({ subGoalsShowBackground: checked })}
+                  />
+                  <ToggleSwitchRow
+                    title="✨ Text Drop Shadow"
+                    description="Add crisp outline contrast behind goal numbers."
+                    checked={settings.subGoalsShowStroke ?? true}
+                    onChange={(checked) => handleSettingsChange({ subGoalsShowStroke: checked })}
+                  />
+                </div>
+
+                <div className="ltw-layout-pair">
+                  <ScaleSliderBox
+                    title="🔍 Overlay Scale"
+                    value={settings.subGoalsScale || 1}
+                    min={0.3}
+                    max={3.0}
+                    step={0.1}
+                    defaultValue={1.0}
+                    minLabel="30%"
+                    midLabel="100%"
+                    maxLabel="300%"
+                    onChange={(val) => handleSettingsChange({ subGoalsScale: val })}
+                  />
+                  <PositionDPadBox
+                    label="📍 Position Offset"
+                    x={settings.subGoalsX || 0}
+                    y={settings.subGoalsY || 0}
+                    yUpSign={-1}
+                    onChange={(nextX, nextY) => handleSettingsChange({ subGoalsX: nextX, subGoalsY: nextY })}
+                    onReset={() => handleSettingsChange({ subGoalsX: 0, subGoalsY: 0 })}
+                  />
+                </div>
+              </AdminSubcard>
             </>
             )}
+            </div>
           </CollapsibleSection>
 
           {/* Subathon / Stream Countdown Timer Section */}
@@ -4649,24 +4411,24 @@ export default function AdminPage() {
               ) : null
             }
             headerRight={
-              <label className="checkbox-label" style={{ margin: 0 }}>
-                <input
-                  type="checkbox"
-                  checked={settings.showCountdown ?? false}
-                  onChange={(e) => handleSettingsChange({ showCountdown: e.target.checked })}
-                  className="checkbox-input"
-                />
-                <span className="checkbox-text" style={{ fontSize: '0.85em' }}>Show on overlay</span>
-              </label>
+              <AdminHeaderPill
+                active={Boolean(settings.showCountdown)}
+                label={settings.showCountdown ? (settings.countdownIsRunning ? 'Running' : 'Paused') : 'Off'}
+              />
             }
             isCollapsed={isSectionCollapsed('countdown')}
             onToggle={() => toggleSection('countdown')}
           >
-            {!settings.showCountdown && (
-              <p className="setting-description" style={{ margin: 0, opacity: 0.75 }}>
-                Toggle &ldquo;Show on overlay&rdquo; above to display the Subathon Countdown Timer and configure auto-time for Subs &amp; Donations.
-              </p>
-            )}
+            <div className="ltw-stack">
+              <AdminSubcard highlight={Boolean(settings.showCountdown)}>
+                <ToggleSwitchRow
+                  plain
+                  title="⏱️ Show Subathon / Countdown Timer"
+                  description="Displays a live stream countdown that automatically adds time for Twitch subs & donations."
+                  checked={settings.showCountdown ?? false}
+                  onChange={(checked) => handleSettingsChange({ showCountdown: checked })}
+                />
+              </AdminSubcard>
 
             {settings.showCountdown && (() => {
               const startTotalSec = Math.max(0, Math.round(settings.countdownStartSeconds ?? 3600));
@@ -5115,144 +4877,106 @@ export default function AdminPage() {
                   </div>
 
                   {/* Design Dropdown, Color Accent Dropdown & Position */}
-                  <div className="setting-group" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '14px', marginBottom: '16px' }}>
-                    <div>
-                      <label className="group-label">Countdown Design</label>
-                      <select
-                        value={settings.countdownDesign || 'glass'}
-                        onChange={(e) => handleSettingsChange({ countdownDesign: e.target.value as CountdownDesign })}
-                        className="text-input"
-                        style={{ width: '100%' }}
-                      >
-                        <option value="glass">✨ Frosted Glass Capsule</option>
-                        <option value="neon-cyber">⚡ Cyberpunk Neon HUD</option>
-                        <option value="broadcast-pill">📡 IRL Broadcast Pill</option>
-                        <option value="arcade-retro">👾 Retro Arcade Scoreboard</option>
-                        <option value="tactical-hud">🎯 Tactical HUD Brackets</option>
-                        <option value="minimal-glow">💫 Minimal Floating Glow</option>
-                      </select>
-                    </div>
+                  <AdminSubcard title="🎨 Design, Color & Position">
+                    <div className="ltw-field-grid">
+                      <div>
+                        <label className="group-label">Countdown Design</label>
+                        <select
+                          value={settings.countdownDesign || 'glass'}
+                          onChange={(e) => handleSettingsChange({ countdownDesign: e.target.value as CountdownDesign })}
+                          className="text-input"
+                          style={{ width: '100%' }}
+                        >
+                          <option value="glass">✨ Frosted Glass Capsule</option>
+                          <option value="neon-cyber">⚡ Cyberpunk Neon HUD</option>
+                          <option value="broadcast-pill">📡 IRL Broadcast Pill</option>
+                          <option value="arcade-retro">👾 Retro Arcade Scoreboard</option>
+                          <option value="tactical-hud">🎯 Tactical HUD Brackets</option>
+                          <option value="minimal-glow">💫 Minimal Floating Glow</option>
+                        </select>
+                      </div>
 
-                    <div>
-                      <label className="group-label">Accent Color</label>
-                      <select
-                        value={settings.countdownColor || 'cyan'}
-                        onChange={(e) => handleSettingsChange({ countdownColor: e.target.value as CountdownColor })}
-                        className="text-input"
-                        style={{ width: '100%' }}
-                      >
-                        <option value="cyan">🩵 Cyan Electric</option>
-                        <option value="neon-green">🟢 Neon Green</option>
-                        <option value="cyber-pink">🩷 Cyber Pink</option>
-                        <option value="sunset-gold">🟡 Sunset Gold</option>
-                        <option value="crimson">🔴 Crimson Red</option>
-                        <option value="violet">🟣 Twitch Violet</option>
-                      </select>
-                    </div>
+                      <div>
+                        <label className="group-label">Accent Color</label>
+                        <select
+                          value={settings.countdownColor || 'cyan'}
+                          onChange={(e) => handleSettingsChange({ countdownColor: e.target.value as CountdownColor })}
+                          className="text-input"
+                          style={{ width: '100%' }}
+                        >
+                          <option value="cyan">🩵 Cyan Electric</option>
+                          <option value="neon-green">🟢 Neon Green</option>
+                          <option value="cyber-pink">🩷 Cyber Pink</option>
+                          <option value="sunset-gold">🟡 Sunset Gold</option>
+                          <option value="crimson">🔴 Crimson Red</option>
+                          <option value="violet">🟣 Twitch Violet</option>
+                        </select>
+                      </div>
 
-                    <div>
-                      <label className="group-label">Screen Anchor Position</label>
-                      <select
-                        value={settings.countdownPosition || 'top-center'}
-                        onChange={(e) => handleSettingsChange({ countdownPosition: e.target.value as CountdownPosition })}
-                        className="text-input"
-                        style={{ width: '100%' }}
-                      >
-                        <option value="top-center">⬆️ Top Center</option>
-                        <option value="top-left">↖️ Top Left</option>
-                        <option value="top-right">↗️ Top Right</option>
-                        <option value="bottom-center">⬇️ Bottom Center</option>
-                        <option value="bottom-left">↙️ Bottom Left</option>
-                        <option value="bottom-right">↘️ Bottom Right</option>
-                      </select>
-                    </div>
+                      <div>
+                        <label className="group-label">Screen Anchor Position</label>
+                        <select
+                          value={settings.countdownPosition || 'top-center'}
+                          onChange={(e) => handleSettingsChange({ countdownPosition: e.target.value as CountdownPosition })}
+                          className="text-input"
+                          style={{ width: '100%' }}
+                        >
+                          <option value="top-center">⬆️ Top Center</option>
+                          <option value="top-left">↖️ Top Left</option>
+                          <option value="top-right">↗️ Top Right</option>
+                          <option value="bottom-center">⬇️ Bottom Center</option>
+                          <option value="bottom-left">↙️ Bottom Left</option>
+                          <option value="bottom-right">↘️ Bottom Right</option>
+                        </select>
+                      </div>
 
-                    <div>
-                      <label className="group-label">Timer Title Label</label>
-                      <input
-                        type="text"
-                        placeholder="e.g. SUBATHON (blank hides title)"
-                        value={settings.countdownTitle ?? 'SUBATHON'}
-                        onChange={(e) => handleSettingsChange({ countdownTitle: e.target.value })}
-                        className="text-input"
-                        style={{ width: '100%' }}
-                      />
-                    </div>
-                  </div>
-
-                  {/* Card Background + Scale + Position D-Pad */}
-                  <div className="setting-group" style={{ marginBottom: 0 }}>
-                    <div style={{ marginBottom: '12px' }}>
-                      <label className="checkbox-label">
+                      <div>
+                        <label className="group-label">Timer Title Label</label>
                         <input
-                          type="checkbox"
-                          checked={settings.countdownShowBackground ?? true}
-                          onChange={(e) => handleSettingsChange({ countdownShowBackground: e.target.checked })}
-                          className="checkbox-input"
-                        />
-                        <span className="checkbox-text">Show Card Background &amp; Border</span>
-                      </label>
-                    </div>
-
-                    <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap', padding: '12px', background: 'rgba(255,255,255,0.05)', borderRadius: '8px' }}>
-                      <div style={{ flex: 1, minWidth: '150px' }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
-                          <label style={{ fontSize: '0.85em', opacity: 0.8 }}>Overlay Scale</label>
-                          <span style={{ fontSize: '0.85em' }}>{Math.round((settings.countdownScale || 1) * 100)}%</span>
-                        </div>
-                        <input
-                          type="range"
-                          min="0.3"
-                          max="3.0"
-                          step="0.1"
-                          value={settings.countdownScale || 1}
-                          onChange={(e) => handleSettingsChange({ countdownScale: parseFloat(e.target.value) })}
+                          type="text"
+                          placeholder="e.g. SUBATHON (blank hides title)"
+                          value={settings.countdownTitle ?? 'SUBATHON'}
+                          onChange={(e) => handleSettingsChange({ countdownTitle: e.target.value })}
+                          className="text-input"
                           style={{ width: '100%' }}
                         />
                       </div>
-
-                      <div style={{ flex: 1, minWidth: '180px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px' }}>
-                        <label style={{ fontSize: '0.85em', opacity: 0.8, marginBottom: '2px' }}>
-                          Fine Offset ({settings.countdownX || 0}, {settings.countdownY || 0})
-                        </label>
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-small"
-                          style={{ padding: '2px 10px', fontSize: '1.2em', lineHeight: 1 }}
-                          onClick={() => handleSettingsChange({ countdownY: (settings.countdownY || 0) - 10 })}
-                        >▲</button>
-                        <div style={{ display: 'flex', gap: '4px' }}>
-                          <button
-                            type="button"
-                            className="btn btn-secondary btn-small"
-                            style={{ padding: '2px 10px', fontSize: '1.2em', lineHeight: 1 }}
-                            onClick={() => handleSettingsChange({ countdownX: (settings.countdownX || 0) - 10 })}
-                          >◀</button>
-                          <button
-                            type="button"
-                            className="btn btn-secondary btn-small"
-                            style={{ padding: '2px 8px', fontSize: '0.7em', lineHeight: 1 }}
-                            onClick={() => handleSettingsChange({ countdownX: 0, countdownY: 0 })}
-                          >Reset</button>
-                          <button
-                            type="button"
-                            className="btn btn-secondary btn-small"
-                            style={{ padding: '2px 10px', fontSize: '1.2em', lineHeight: 1 }}
-                            onClick={() => handleSettingsChange({ countdownX: (settings.countdownX || 0) + 10 })}
-                          >▶</button>
-                        </div>
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-small"
-                          style={{ padding: '2px 10px', fontSize: '1.2em', lineHeight: 1 }}
-                          onClick={() => handleSettingsChange({ countdownY: (settings.countdownY || 0) + 10 })}
-                        >▼</button>
-                      </div>
                     </div>
-                  </div>
+
+                    <ToggleSwitchRow
+                      title="🎨 Show Card Background & Border"
+                      description="Display a dark backdrop card behind the countdown digits."
+                      checked={settings.countdownShowBackground ?? true}
+                      onChange={(checked) => handleSettingsChange({ countdownShowBackground: checked })}
+                    />
+
+                    <div className="ltw-layout-pair">
+                      <ScaleSliderBox
+                        title="🔍 Overlay Scale"
+                        value={settings.countdownScale || 1}
+                        min={0.3}
+                        max={3.0}
+                        step={0.1}
+                        defaultValue={1.0}
+                        minLabel="30%"
+                        midLabel="100%"
+                        maxLabel="300%"
+                        onChange={(val) => handleSettingsChange({ countdownScale: val })}
+                      />
+                      <PositionDPadBox
+                        label="📍 Fine Offset"
+                        x={settings.countdownX || 0}
+                        y={settings.countdownY || 0}
+                        yUpSign={-1}
+                        onChange={(nextX, nextY) => handleSettingsChange({ countdownX: nextX, countdownY: nextY })}
+                        onReset={() => handleSettingsChange({ countdownX: 0, countdownY: 0 })}
+                      />
+                    </div>
+                  </AdminSubcard>
                 </>
               );
             })()}
+            </div>
           </CollapsibleSection>
 
           {/* Stream Commands & Collab Shoutouts Section */}
@@ -6070,81 +5794,31 @@ export default function AdminPage() {
                 </div>
 
                 {/* Scale & Position Controls */}
-                <div className="setting-group" style={{ marginTop: '14px', borderTop: '1px solid rgba(145, 70, 255, 0.2)', paddingTop: '14px' }}>
-                  <h4 style={{ fontSize: '0.95em', marginBottom: '10px', color: '#d8b4fe' }}>Alert Scale &amp; Position Nudge</h4>
-                  <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap', padding: '12px', background: 'rgba(0,0,0,0.25)', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.06)' }}>
-                    {/* Scale Control */}
-                    <div style={{ flex: '1 1 180px' }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
-                        <label style={{ fontSize: '0.85em', opacity: 0.8 }}>Alert Scale</label>
-                        <span style={{ fontSize: '0.85em', fontWeight: 'bold', color: '#9146FF' }}>
-                          {Math.round((settings.shoutoutScale || 1.0) * 100)}%
-                        </span>
-                      </div>
-                      <input
-                        type="range"
-                        min="0.5"
-                        max="2.0"
-                        step="0.05"
-                        value={settings.shoutoutScale || 1.0}
-                        onChange={(e) => handleSettingsChange({ shoutoutScale: parseFloat(e.target.value) })}
-                        style={{ width: '100%' }}
-                      />
-                    </div>
-
-                    {/* Position Controls (Nudge Buttons) */}
-                    <div style={{ flex: '1 1 200px' }}>
-                      <label style={{ fontSize: '0.85em', opacity: 0.8, display: 'block', marginBottom: '4px' }}>Position Nudge (Pixels)</label>
-                      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px' }}>
-                        {/* Up Button */}
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-small"
-                          style={{ padding: '2px 10px', fontSize: '1.2em', lineHeight: 1 }}
-                          onClick={() => handleSettingsChange({ shoutoutY: (settings.shoutoutY || 0) + 10 })}
-                        >
-                          ▲
-                        </button>
-
-                        {/* Left, Reset, Right */}
-                        <div style={{ display: 'flex', gap: '4px' }}>
-                          <button
-                            type="button"
-                            className="btn btn-secondary btn-small"
-                            style={{ padding: '2px 10px', fontSize: '1.2em', lineHeight: 1 }}
-                            onClick={() => handleSettingsChange({ shoutoutX: (settings.shoutoutX || 0) - 10 })}
-                          >
-                            ◀
-                          </button>
-                          <button
-                            type="button"
-                            className="btn btn-secondary btn-small"
-                            style={{ padding: '2px 8px', fontSize: '0.7em', lineHeight: 1 }}
-                            onClick={() => handleSettingsChange({ shoutoutX: 0, shoutoutY: 0 })}
-                          >
-                            Reset
-                          </button>
-                          <button
-                            type="button"
-                            className="btn btn-secondary btn-small"
-                            style={{ padding: '2px 10px', fontSize: '1.2em', lineHeight: 1 }}
-                            onClick={() => handleSettingsChange({ shoutoutX: (settings.shoutoutX || 0) + 10 })}
-                          >
-                            ▶
-                          </button>
-                        </div>
-
-                        {/* Down Button */}
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-small"
-                          style={{ padding: '2px 10px', fontSize: '1.2em', lineHeight: 1 }}
-                          onClick={() => handleSettingsChange({ shoutoutY: (settings.shoutoutY || 0) - 10 })}
-                        >
-                          ▼
-                        </button>
-                      </div>
-                    </div>
+                <div className="ltw-subcard" style={{ marginTop: '14px', borderColor: 'rgba(145, 70, 255, 0.25)' }}>
+                  <div className="ltw-subcard-header">
+                    <h4 className="ltw-subcard-title" style={{ color: '#d8b4fe' }}>📐 Alert Scale &amp; Position</h4>
+                  </div>
+                  <div className="ltw-layout-pair">
+                    <ScaleSliderBox
+                      title="🔍 Alert Scale"
+                      value={settings.shoutoutScale || 1.0}
+                      min={0.5}
+                      max={2.0}
+                      step={0.05}
+                      defaultValue={1.0}
+                      minLabel="50%"
+                      midLabel="100%"
+                      maxLabel="200%"
+                      onChange={(val) => handleSettingsChange({ shoutoutScale: val })}
+                    />
+                    <PositionDPadBox
+                      label="📍 Position Nudge"
+                      x={settings.shoutoutX || 0}
+                      y={settings.shoutoutY || 0}
+                      yUpSign={1}
+                      onChange={(nextX, nextY) => handleSettingsChange({ shoutoutX: nextX, shoutoutY: nextY })}
+                      onReset={() => handleSettingsChange({ shoutoutX: 0, shoutoutY: 0 })}
+                    />
                   </div>
                 </div>
 
@@ -6223,184 +5897,117 @@ export default function AdminPage() {
             title="Bitrate & Network"
             icon="📡"
             hidden={!isSectionVisible('bitrate')}
+            headerRight={
+              <AdminHeaderPill
+                active={(settings.bitrateDisplay || 'auto') !== 'hidden'}
+                label={`Display: ${settings.bitrateDisplay || 'auto'} · Anchor: ${settings.bitrateAnchor || 'location'}`}
+              />
+            }
             isCollapsed={isSectionCollapsed('bitrate')}
             onToggle={() => toggleSection('bitrate')}
           >
-
-            <div className="setting-group">
-              <label className="group-label">Bitrate Display</label>
-              <RadioGroup
-                value={settings.bitrateDisplay || 'auto'}
-                onChange={(value) => handleSettingsChange({ bitrateDisplay: value as DisplayMode })}
-                options={[
-                  { value: 'always', label: 'Always Show', icon: '👁️' },
-                  { value: 'auto', label: 'Auto', icon: '📡', description: 'Shows when bitrate > 0' },
-                  { value: 'hidden', label: 'Hidden', icon: '🚫' }
-                ]}
-              />
-            </div>
-
-            <div className="setting-group">
-              <label className="group-label">Bitrate Position</label>
-              <RadioGroup
-                value={settings.bitrateAnchor || 'location'}
-                onChange={(value) => handleSettingsChange({ bitrateAnchor: value as 'time' | 'location' })}
-                options={[
-                  { value: 'location', label: 'With Location', icon: '📍', description: 'Attaches to the location/weather overlay' },
-                  { value: 'time', label: 'With Time', icon: '🕒', description: 'Attaches to the time/date overlay' }
-                ]}
-              />
-            </div>
-
-            <div className="setting-group">
-              <div style={{ marginTop: '12px', marginBottom: '12px' }}>
-              <label className="group-label">Low Bitrate Text Style / Font</label>
-              <RadioGroup
-                value={settings.lowBitrateAlertFont || 'default'}
-                onChange={(value) => handleSettingsChange({ lowBitrateAlertFont: value as any })}
-                options={[
-                  { value: 'disabled', label: 'Disabled', icon: '❌', description: 'Do not show text popup' },
-                  { value: 'basic', label: 'Basic Text', icon: '📝', description: 'Simple white text, no background' },
-                  { value: 'default', label: 'Default Pill', icon: '💊', description: 'Bold red/yellow warning pill' },
-                  { value: 'neon', label: 'Neon Cyberpunk', icon: '💻', description: 'Glowy cyan cyberpunk theme' },
-                  { value: 'retro', label: 'Retro Arcade', icon: '🕹️', description: '1980s monospaced pixel style' },
-                  { value: 'bold', label: 'Bold Striped', icon: '🚧', description: 'Heavy warning stripes style' },
-                  { value: 'impact', label: 'Comic Impact', icon: '💥', description: 'Playful comic impact style' }
-                ]}
-              />
-            </div>
-
-              {/* Threshold Controls */}
-              {settings.lowBitrateAlertFont !== 'disabled' && (
-                <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap', padding: '12px', background: 'rgba(255,255,255,0.05)', borderRadius: '8px', marginTop: '12px' }}>
-                  {/* Low Threshold */}
-                <div style={{ flex: 1, minWidth: '150px' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
-                    <label style={{ fontSize: '0.85em', opacity: 0.8 }}>Low Threshold</label>
-                    <span style={{ fontSize: '0.85em' }}>{settings.lowBitrateThreshold ?? 1300} Kbps</span>
-                  </div>
-                  <input
-                    type="range"
-                    min="100"
-                    max="10000"
-                    step="100"
-                    value={settings.lowBitrateThreshold ?? 1300}
-                    onChange={(e) => {
-                      const val = parseInt(e.target.value, 10);
-                      handleSettingsChange({ lowBitrateThreshold: val });
-                    }}
-                    style={{ width: '100%' }}
+            <div className="ltw-stack">
+              <AdminSubcard title="📡 Bitrate Readout" badge={settings.bitrateDisplay || 'auto'}>
+                <div>
+                  <label className="group-label" style={{ marginBottom: '6px' }}>Bitrate Visibility</label>
+                  <RadioGroup
+                    value={settings.bitrateDisplay || 'auto'}
+                    onChange={(value) => handleSettingsChange({ bitrateDisplay: value as DisplayMode })}
+                    options={[
+                      { value: 'always', label: 'Always Show', icon: '👁️' },
+                      { value: 'auto', label: 'Auto', icon: '📡', description: 'Shows when bitrate > 0' },
+                      { value: 'hidden', label: 'Hidden', icon: '🚫' }
+                    ]}
                   />
                 </div>
 
-                {/* Critical Threshold */}
-                <div style={{ flex: 1, minWidth: '150px' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
-                    <label style={{ fontSize: '0.85em', opacity: 0.8 }}>Critical Threshold</label>
-                    <span style={{ fontSize: '0.85em' }}>{settings.criticalBitrateThreshold ?? 900} Kbps</span>
-                  </div>
-                  <input
-                    type="range"
-                    min="100"
-                    max="10000"
-                    step="100"
-                    value={settings.criticalBitrateThreshold ?? 900}
-                    onChange={(e) => {
-                      const val = parseInt(e.target.value, 10);
-                      handleSettingsChange({ criticalBitrateThreshold: val });
-                    }}
-                    style={{ width: '100%' }}
+                <div>
+                  <label className="group-label" style={{ marginBottom: '6px' }}>Overlay Anchor</label>
+                  <RadioGroup
+                    value={settings.bitrateAnchor || 'location'}
+                    onChange={(value) => handleSettingsChange({ bitrateAnchor: value as 'time' | 'location' })}
+                    options={[
+                      { value: 'location', label: 'With Location', icon: '📍', description: 'Attaches to Location/Weather' },
+                      { value: 'time', label: 'With Time', icon: '🕒', description: 'Attaches to Time/Date' }
+                    ]}
                   />
                 </div>
-              </div>
-            )}
+              </AdminSubcard>
 
-            {/* Scale and Position Controls (only show when alert is enabled) */}
-            {settings.lowBitrateAlertFont !== 'disabled' && (
-              <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap', padding: '12px', background: 'rgba(255,255,255,0.05)', borderRadius: '8px', marginTop: '12px' }}>
-                  {/* Scale Control */}
-                  <div style={{ flex: 1, minWidth: '150px' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
-                      <label style={{ fontSize: '0.85em', opacity: 0.8 }}>Scale</label>
-                      <span style={{ fontSize: '0.85em' }}>{Math.round((settings.lowBitrateAlertScale || 1) * 100)}%</span>
-                    </div>
-                    <input
-                      type="range"
-                      min="0.1"
-                      max="2.0"
-                      step="0.1"
-                      value={settings.lowBitrateAlertScale || 1}
-                      onChange={(e) => {
-                        const val = parseFloat(e.target.value);
-                        handleSettingsChange({ lowBitrateAlertScale: val });
-                      }}
-                      style={{ width: '100%' }}
-                    />
-                  </div>
-
-                  {/* Position Controls (D-Pad) */}
-                  <div style={{ flex: 1, minWidth: '180px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px' }}>
-                    <label style={{ fontSize: '0.85em', opacity: 0.8, marginBottom: '2px' }}>Position ({settings.lowBitrateAlertX || 0}, {settings.lowBitrateAlertY || 0})</label>
-
-                    {/* Up Button */}
-                    <button
-                      className="btn btn-secondary btn-small"
-                      style={{ padding: '2px 10px', fontSize: '1.2em', lineHeight: 1 }}
-                      onClick={() => {
-                        handleSettingsChange({ lowBitrateAlertY: (settings.lowBitrateAlertY || 0) + 10 });
-                      }}
-                    >
-                      ▲
-                    </button>
-
-                    {/* Left, Reset, Right */}
-                    <div style={{ display: 'flex', gap: '4px' }}>
-                      <button
-                        className="btn btn-secondary btn-small"
-                        style={{ padding: '2px 10px', fontSize: '1.2em', lineHeight: 1 }}
-                        onClick={() => {
-                          handleSettingsChange({ lowBitrateAlertX: (settings.lowBitrateAlertX || 0) - 10 });
-                        }}
-                      >
-                        ◀
-                      </button>
-                      <button
-                        className="btn btn-secondary btn-small"
-                        style={{ padding: '2px 8px', fontSize: '0.7em', lineHeight: 1 }}
-                        onClick={() => {
-                          handleSettingsChange({ lowBitrateAlertX: 0, lowBitrateAlertY: 0, lowBitrateAlertScale: 1 });
-                        }}
-                      >
-                        Reset
-                      </button>
-                      <button
-                        className="btn btn-secondary btn-small"
-                        style={{ padding: '2px 10px', fontSize: '1.2em', lineHeight: 1 }}
-                        onClick={() => {
-                          handleSettingsChange({ lowBitrateAlertX: (settings.lowBitrateAlertX || 0) + 10 });
-                        }}
-                      >
-                        ▶
-                      </button>
-                    </div>
-
-                    {/* Down Button */}
-                    <button
-                      className="btn btn-secondary btn-small"
-                      style={{ padding: '2px 10px', fontSize: '1.2em', lineHeight: 1 }}
-                      onClick={() => {
-                        handleSettingsChange({ lowBitrateAlertY: (settings.lowBitrateAlertY || 0) - 10 });
-                      }}
-                    >
-                      ▼
-                    </button>
-                  </div>
+              <AdminSubcard
+                title="🚨 Low Bitrate Alert Popup"
+                badge={(settings.lowBitrateAlertFont || 'default') === 'disabled' ? 'Disabled' : settings.lowBitrateAlertFont || 'default'}
+              >
+                <div>
+                  <label className="group-label" style={{ marginBottom: '6px' }}>Alert Banner Style</label>
+                  <RadioGroup
+                    value={settings.lowBitrateAlertFont || 'default'}
+                    onChange={(value) => handleSettingsChange({ lowBitrateAlertFont: value as any })}
+                    options={[
+                      { value: 'disabled', label: 'Disabled', icon: '❌', description: 'No warning banner' },
+                      { value: 'basic', label: 'Basic Text', icon: '📝', description: 'Simple text, no background' },
+                      { value: 'default', label: 'Default Pill', icon: '💊', description: 'Bold warning pill' },
+                      { value: 'neon', label: 'Neon Cyberpunk', icon: '💻', description: 'Glowy cyan HUD' },
+                      { value: 'retro', label: 'Retro Arcade', icon: '🕹️', description: 'Monospaced pixel frame' },
+                      { value: 'bold', label: 'Bold Striped', icon: '🚧', description: 'Caution stripes' },
+                      { value: 'impact', label: 'Comic Impact', icon: '💥', description: 'High-contrast comic' }
+                    ]}
+                  />
                 </div>
-              )}
 
-              <p className="setting-description" style={{ marginTop: '12px', fontSize: '0.9em', opacity: 0.8 }}>
-                Requires the Belabox Publisher Key to be set in the Bitrate section.
-              </p>
+                {settings.lowBitrateAlertFont !== 'disabled' && (
+                  <div className="ltw-indented">
+                    <div className="ltw-layout-pair">
+                      <ScaleSliderBox
+                        title="🟡 Low Bitrate Threshold"
+                        value={settings.lowBitrateThreshold ?? 1300}
+                        min={100}
+                        max={10000}
+                        step={100}
+                        defaultValue={1300}
+                        suffix=" Kbps"
+                        multiplier={1}
+                        onChange={(val) => handleSettingsChange({ lowBitrateThreshold: val })}
+                      />
+                      <ScaleSliderBox
+                        title="🔴 Critical Bitrate Threshold"
+                        value={settings.criticalBitrateThreshold ?? 900}
+                        min={100}
+                        max={10000}
+                        step={100}
+                        defaultValue={900}
+                        suffix=" Kbps"
+                        multiplier={1}
+                        onChange={(val) => handleSettingsChange({ criticalBitrateThreshold: val })}
+                      />
+                    </div>
+
+                    <div className="ltw-layout-pair">
+                      <ScaleSliderBox
+                        title="🔍 Popup Scale"
+                        value={settings.lowBitrateAlertScale || 1}
+                        min={0.1}
+                        max={2.0}
+                        step={0.1}
+                        defaultValue={1.0}
+                        onChange={(val) => handleSettingsChange({ lowBitrateAlertScale: val })}
+                      />
+                      <PositionDPadBox
+                        label="📍 Popup Offset"
+                        x={settings.lowBitrateAlertX || 0}
+                        y={settings.lowBitrateAlertY || 0}
+                        yUpSign={1}
+                        onChange={(nextX, nextY) => handleSettingsChange({ lowBitrateAlertX: nextX, lowBitrateAlertY: nextY })}
+                        onReset={() => handleSettingsChange({ lowBitrateAlertX: 0, lowBitrateAlertY: 0, lowBitrateAlertScale: 1 })}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                <div className="ltw-tip">
+                  Requires your Belabox Publisher Key to be set in Settings → API Keys &amp; Tokens.
+                </div>
+              </AdminSubcard>
             </div>
           </CollapsibleSection>
 
@@ -6410,17 +6017,15 @@ export default function AdminPage() {
             title="To-Do List & Sub Challenges"
             icon="✅"
             hidden={!isSectionVisible('todo')}
-            headerRight={
-              <label className="checkbox-label" style={{ margin: 0 }}>
-                <input
-                  type="checkbox"
-                  checked={settings.showTodoList ?? false}
-                  onChange={(e) => handleSettingsChange({ showTodoList: e.target.checked })}
-                  className="checkbox-input"
+            headerRight={(() => {
+              const pending = (settings.todos || []).filter((t) => !t.completed).length;
+              return (
+                <AdminHeaderPill
+                  active={Boolean(settings.showTodoList)}
+                  label={settings.showTodoList ? `On · ${pending} Pending` : `Off · ${pending} Tasks`}
                 />
-                <span className="checkbox-text" style={{ fontSize: '0.85em' }}>Show on overlay</span>
-              </label>
-            }
+              );
+            })()}
             isCollapsed={isSectionCollapsed('todo')}
             onToggle={() => toggleSection('todo')}
           >
@@ -6522,15 +6127,28 @@ export default function AdminPage() {
               };
 
               return (
-                <>
+                <div className="ltw-stack">
+                  <AdminSubcard highlight={Boolean(settings.showTodoList)}>
+                    <ToggleSwitchRow
+                      plain
+                      title="✅ Show To-Do List & Sub Challenges Overlay"
+                      description="Display tasks and live Twitch sub-goal challenges on your stream overlay."
+                      checked={settings.showTodoList ?? false}
+                      onChange={(checked) => handleSettingsChange({ showTodoList: checked })}
+                    />
+                  </AdminSubcard>
+
                   {/* Live Sub Progress Banner */}
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center', marginBottom: '14px', padding: '10px 14px', borderRadius: '8px', background: 'rgba(145, 70, 255, 0.1)', border: '1px solid rgba(145, 70, 255, 0.3)' }}>
-                    <span style={{ fontSize: '0.82em', fontWeight: 'bold', color: '#c4b5fd', marginRight: '4px' }}>🔔 Live Sub Counters:</span>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center', padding: '10px 14px', borderRadius: '10px', background: 'rgba(145, 70, 255, 0.1)', border: '1px solid rgba(145, 70, 255, 0.3)' }}>
+                    <span style={{ fontSize: '0.82em', fontWeight: 'bold', color: '#c4b5fd', marginRight: '4px' }}>🔔 Live Counters:</span>
                     <span style={{ fontSize: '0.82em', background: 'rgba(0,0,0,0.35)', padding: '3px 9px', borderRadius: '999px', color: '#fff', fontWeight: 700 }}>
                       Daily Subs: <span style={{ color: '#a855f7' }}>{liveDailySubs}</span>
                     </span>
                     <span style={{ fontSize: '0.82em', background: 'rgba(0,0,0,0.35)', padding: '3px 9px', borderRadius: '999px', color: '#fff', fontWeight: 700 }}>
                       Total Subs: <span style={{ color: '#c084fc' }}>{liveTotalSubs}</span>
+                    </span>
+                    <span style={{ fontSize: '0.82em', background: 'rgba(0,0,0,0.35)', padding: '3px 9px', borderRadius: '999px', color: '#e2e8f0', fontWeight: 600 }}>
+                      Pending: {pendingTasksCount}
                     </span>
                     {metChallengesCount > 0 && (
                       <span style={{ fontSize: '0.82em', background: 'rgba(245, 158, 11, 0.22)', border: '1px solid rgba(251, 191, 36, 0.6)', padding: '3px 9px', borderRadius: '999px', color: '#fcd34d', fontWeight: 800 }}>
@@ -6540,51 +6158,43 @@ export default function AdminPage() {
                   </div>
 
                   {/* Header, Background & Layout Settings */}
-                  <div className="setting-group">
-                    <label className="group-label">List Header / Title (Optional)</label>
-                    <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
+                  <AdminSubcard title="📝 Header, Badges & Layout">
+                    <div>
+                      <label className="group-label">List Header / Title (Optional)</label>
                       <input
                         type="text"
                         placeholder="Leave blank for no title (e.g. TO-DO & CHALLENGES)"
                         value={settings.todoTitle || ''}
                         onChange={(e) => handleSettingsChange({ todoTitle: e.target.value })}
                         className="text-input"
-                        style={{ flex: '1 1 240px' }}
-                      />
-                      <label className="checkbox-label" style={{ margin: 0, padding: '8px 12px', background: 'rgba(255,255,255,0.04)', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.08)' }}>
-                        <input
-                          type="checkbox"
-                          checked={settings.todoShowBackground ?? true}
-                          onChange={(e) => handleSettingsChange({ todoShowBackground: e.target.checked })}
-                          className="checkbox-input"
-                        />
-                        <span className="checkbox-text" style={{ fontSize: '0.85em' }}>Card Background</span>
-                      </label>
-                    </div>
-
-                    <div style={{ marginTop: '10px', padding: '10px 14px', background: 'rgba(255, 255, 255, 0.03)', border: '1px solid rgba(255, 255, 255, 0.08)', borderRadius: '8px' }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px', alignItems: 'center' }}>
-                        <label style={{ fontSize: '0.85em', opacity: 0.85, fontWeight: 'bold' }}>Header Text Scale Size</label>
-                        <span style={{ fontSize: '0.85em', fontWeight: 'bold', color: '#53FC19' }}>
-                          {Math.round((settings.todoTitleScale || 1.0) * 100)}%
-                        </span>
-                      </div>
-                      <input
-                        type="range"
-                        min="0.5"
-                        max="2.5"
-                        step="0.05"
-                        value={settings.todoTitleScale || 1.0}
-                        onChange={(e) => handleSettingsChange({ todoTitleScale: parseFloat(e.target.value) })}
-                        className="slider"
                         style={{ width: '100%' }}
                       />
                     </div>
 
+                    <ToggleSwitchRow
+                      title="🎨 Card Background"
+                      description="Display a dark frosted container behind your tasks and challenges."
+                      checked={settings.todoShowBackground ?? true}
+                      onChange={(checked) => handleSettingsChange({ todoShowBackground: checked })}
+                    />
+
+                    <ScaleSliderBox
+                      title="🔤 Header Text Scale"
+                      value={settings.todoTitleScale || 1.0}
+                      min={0.5}
+                      max={2.5}
+                      step={0.05}
+                      defaultValue={1.0}
+                      minLabel="50%"
+                      midLabel="100%"
+                      maxLabel="250%"
+                      onChange={(val) => handleSettingsChange({ todoTitleScale: val })}
+                    />
+
                     {/* Customizable Sub Badge Text on Overlay */}
-                    <div style={{ marginTop: '10px', padding: '10px 14px', background: 'rgba(145, 70, 255, 0.06)', border: '1px solid rgba(145, 70, 255, 0.22)', borderRadius: '8px' }}>
+                    <div style={{ padding: '12px 14px', background: 'rgba(145, 70, 255, 0.06)', border: '1px solid rgba(145, 70, 255, 0.22)', borderRadius: '10px' }}>
                       <label style={{ display: 'block', fontSize: '0.84em', fontWeight: 'bold', color: '#c4b5fd', marginBottom: '8px' }}>
-                        Overlay Sub Badge Text (shown next to counter, e.g. 0/10 DAILY SUBS)
+                        Overlay Sub Badge Text (e.g. 0/10 DAILY SUBS)
                       </label>
                       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '10px' }}>
                         <div>
@@ -6622,79 +6232,42 @@ export default function AdminPage() {
                         </div>
                       </div>
                     </div>
-                  </div>
 
-                  <div className="setting-group">
-                    <label className="group-label">Overlay Position</label>
-                    <RadioGroup
-                      value={settings.todoListPosition || 'left'}
-                      onChange={(value) => handleSettingsChange({ todoListPosition: value as 'left' | 'right' })}
-                      options={[
-                        { value: 'left', label: 'Top Left', icon: '⬅️', description: 'Below time overlay' },
-                        { value: 'right', label: 'Top Right', icon: '➡️', description: 'Below location overlay' }
-                      ]}
-                    />
-                  </div>
-
-                  {/* Scale & Position Controls */}
-                  <div className="setting-group">
-                    <label className="group-label">Scale &amp; Position Fine-Tuning</label>
-                    <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap', padding: '14px', background: 'rgba(255,255,255,0.05)', borderRadius: '8px' }}>
-                      <div style={{ flex: 1, minWidth: '150px' }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
-                          <label style={{ fontSize: '0.85em', opacity: 0.8 }}>Scale</label>
-                          <span style={{ fontSize: '0.85em', fontWeight: 'bold' }}>{Math.round((settings.todoScale || 1) * 100)}%</span>
-                        </div>
-                        <input
-                          type="range"
-                          min="0.5"
-                          max="2.0"
-                          step="0.05"
-                          value={settings.todoScale || 1}
-                          onChange={(e) => handleSettingsChange({ todoScale: parseFloat(e.target.value) })}
-                          style={{ width: '100%' }}
-                        />
-                      </div>
-
-                      <div style={{ flex: 1, minWidth: '180px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px' }}>
-                        <label style={{ fontSize: '0.85em', opacity: 0.8, marginBottom: '2px' }}>
-                          Position Offset ({settings.todoX || 0}, {settings.todoY || 0})
-                        </label>
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-small"
-                          style={{ padding: '2px 10px', fontSize: '1.2em', lineHeight: 1 }}
-                          onClick={() => handleSettingsChange({ todoY: (settings.todoY || 0) + 10 })}
-                        >▲</button>
-                        <div style={{ display: 'flex', gap: '4px' }}>
-                          <button
-                            type="button"
-                            className="btn btn-secondary btn-small"
-                            style={{ padding: '2px 10px', fontSize: '1.2em', lineHeight: 1 }}
-                            onClick={() => handleSettingsChange({ todoX: (settings.todoX || 0) - 10 })}
-                          >◀</button>
-                          <button
-                            type="button"
-                            className="btn btn-secondary btn-small"
-                            style={{ padding: '2px 8px', fontSize: '0.7em', lineHeight: 1 }}
-                            onClick={() => handleSettingsChange({ todoX: 0, todoY: 0, todoScale: 1 })}
-                          >Reset</button>
-                          <button
-                            type="button"
-                            className="btn btn-secondary btn-small"
-                            style={{ padding: '2px 10px', fontSize: '1.2em', lineHeight: 1 }}
-                            onClick={() => handleSettingsChange({ todoX: (settings.todoX || 0) + 10 })}
-                          >▶</button>
-                        </div>
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-small"
-                          style={{ padding: '2px 10px', fontSize: '1.2em', lineHeight: 1 }}
-                          onClick={() => handleSettingsChange({ todoY: (settings.todoY || 0) - 10 })}
-                        >▼</button>
-                      </div>
+                    <div>
+                      <label className="group-label" style={{ marginBottom: '6px' }}>Screen Corner Position</label>
+                      <RadioGroup
+                        value={settings.todoListPosition || 'left'}
+                        onChange={(value) => handleSettingsChange({ todoListPosition: value as 'left' | 'right' })}
+                        options={[
+                          { value: 'left', label: 'Top Left', icon: '⬅️', description: 'Below time overlay' },
+                          { value: 'right', label: 'Top Right', icon: '➡️', description: 'Below location overlay' }
+                        ]}
+                      />
                     </div>
-                  </div>
+
+                    <div className="ltw-layout-pair">
+                      <ScaleSliderBox
+                        title="🔍 List Scale"
+                        value={settings.todoScale || 1}
+                        min={0.5}
+                        max={2.0}
+                        step={0.05}
+                        defaultValue={1.0}
+                        minLabel="50%"
+                        midLabel="100%"
+                        maxLabel="200%"
+                        onChange={(val) => handleSettingsChange({ todoScale: val })}
+                      />
+                      <PositionDPadBox
+                        label="📍 Position Offset"
+                        x={settings.todoX || 0}
+                        y={settings.todoY || 0}
+                        yUpSign={1}
+                        onChange={(nextX, nextY) => handleSettingsChange({ todoX: nextX, todoY: nextY })}
+                        onReset={() => handleSettingsChange({ todoX: 0, todoY: 0, todoScale: 1 })}
+                      />
+                    </div>
+                  </AdminSubcard>
 
                   {/* Add To-Do Task or Sub-Goal Challenge */}
                   <div className="setting-group" style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '10px', padding: '14px' }}>
@@ -7119,7 +6692,7 @@ export default function AdminPage() {
                       </div>
                     </div>
                   )}
-                </>
+                </div>
               );
             })()}
           </CollapsibleSection>
@@ -7131,142 +6704,120 @@ export default function AdminPage() {
             icon="📲"
             hidden={!isSectionVisible('socials')}
             headerRight={
-              <label className="checkbox-label" style={{ margin: 0 }}>
-                <input
-                  type="checkbox"
-                  checked={settings.showSocials ?? false}
-                  onChange={(e) => handleSettingsChange({ showSocials: e.target.checked })}
-                  className="checkbox-input"
-                />
-                <span className="checkbox-text" style={{ fontSize: '0.85em' }}>Enable</span>
-              </label>
+              <AdminHeaderPill
+                active={Boolean(settings.showSocials)}
+                label={settings.showSocials ? (settings.socialName ? `On · @${settings.socialName}` : 'On') : 'Off'}
+              />
             }
             isCollapsed={isSectionCollapsed('socials')}
             onToggle={() => toggleSection('socials')}
           >
+            <div className="ltw-stack">
+              <AdminSubcard highlight={Boolean(settings.showSocials)}>
+                <ToggleSwitchRow
+                  plain
+                  title="📲 Show Social Media Rotator"
+                  description="Rotates your social handles & platform badges on the overlay."
+                  checked={settings.showSocials ?? false}
+                  onChange={(checked) => handleSettingsChange({ showSocials: checked })}
+                />
+              </AdminSubcard>
 
             {settings.showSocials && (
               <>
                 {/* Social Channels */}
-                <div className="setting-group" style={{ background: 'rgba(255,255,255,0.03)', padding: '16px', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
-                  <label className="group-label" style={{ marginBottom: '12px' }}>Global Social Username</label>
-                  <input
-                    type="text"
-                    placeholder="Enter your username (e.g. NICKLEE)"
-                    value={settings.socialName || ''}
-                    onChange={(e) => handleSettingsChange({ socialName: e.target.value })}
-                    style={{ width: '100%', padding: '12px', borderRadius: '6px', border: '1px solid var(--border-color)', background: 'rgba(255,255,255,0.05)', color: '#fff', marginBottom: '20px', fontSize: '1.1em' }}
-                  />
-
-                  <label className="group-label" style={{ marginBottom: '12px' }}>Enable Platforms</label>
-                  
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: '12px' }}>
-                    {/* Kick */}
-                    <label className="checkbox-label">
-                      <input
-                        type="checkbox"
-                        checked={settings.socialKickEnabled ?? false}
-                        onChange={(e) => handleSettingsChange({ socialKickEnabled: e.target.checked })}
-                        className="checkbox-input"
-                      />
-                      <span className="checkbox-text">Kick</span>
-                    </label>
-
-                    {/* Twitch */}
-                    <label className="checkbox-label">
-                      <input
-                        type="checkbox"
-                        checked={settings.socialTwitchEnabled ?? false}
-                        onChange={(e) => handleSettingsChange({ socialTwitchEnabled: e.target.checked })}
-                        className="checkbox-input"
-                      />
-                      <span className="checkbox-text">Twitch</span>
-                    </label>
-
-                    {/* YouTube */}
-                    <label className="checkbox-label">
-                      <input
-                        type="checkbox"
-                        checked={settings.socialYoutubeEnabled ?? false}
-                        onChange={(e) => handleSettingsChange({ socialYoutubeEnabled: e.target.checked })}
-                        className="checkbox-input"
-                      />
-                      <span className="checkbox-text">YouTube</span>
-                    </label>
-
-                    {/* Instagram */}
-                    <label className="checkbox-label">
-                      <input
-                        type="checkbox"
-                        checked={settings.socialInstagramEnabled ?? false}
-                        onChange={(e) => handleSettingsChange({ socialInstagramEnabled: e.target.checked })}
-                        className="checkbox-input"
-                      />
-                      <span className="checkbox-text">Instagram</span>
-                    </label>
-
-                    {/* TikTok */}
-                    <label className="checkbox-label">
-                      <input
-                        type="checkbox"
-                        checked={settings.socialTiktokEnabled ?? false}
-                        onChange={(e) => handleSettingsChange({ socialTiktokEnabled: e.target.checked })}
-                        className="checkbox-input"
-                      />
-                      <span className="checkbox-text">TikTok</span>
-                    </label>
-
-                    {/* X / Twitter */}
-                    <label className="checkbox-label">
-                      <input
-                        type="checkbox"
-                        checked={settings.socialXEnabled ?? false}
-                        onChange={(e) => handleSettingsChange({ socialXEnabled: e.target.checked })}
-                        className="checkbox-input"
-                      />
-                      <span className="checkbox-text">X / Twitter</span>
-                    </label>
+                <AdminSubcard title="🌐 Handle & Active Platforms">
+                  <div>
+                    <label className="group-label">Global Social Username</label>
+                    <input
+                      type="text"
+                      placeholder="Enter your username (e.g. NICKLEE)"
+                      value={settings.socialName || ''}
+                      onChange={(e) => handleSettingsChange({ socialName: e.target.value })}
+                      className="text-input"
+                      style={{ width: '100%', fontSize: '1.05em' }}
+                    />
                   </div>
-                </div>
-                {/* Text Theme / Style */}
-                <div className="setting-group" style={{ marginTop: '16px' }}>
-                  <label className="group-label">Rotator Style Theme</label>
-                  <RadioGroup
-                    value={settings.socialTextTheme || 'default'}
-                    onChange={(value) => handleSettingsChange({ socialTextTheme: value as any })}
-                    options={[
-                      { value: 'default', label: 'Default', icon: '📝', description: 'Bold sans-serif warning pill styling' },
-                      { value: 'neon', label: 'Neon Cyberpunk', icon: '💻', description: 'Glowy cyan cyberpunk theme' },
-                      { value: 'retro', label: 'Retro Arcade', icon: '🕹️', description: '1980s monospaced double-bordered pixel style' },
-                      { value: 'bold', label: 'Bold Striped', icon: '🚧', description: 'Heavy warning stripes style' },
-                      { value: 'impact', label: 'Comic Impact', icon: '💥', description: 'Playful comic impact style' }
-                    ]}
-                  />
-                </div>
 
-                {/* Font Family */}
-                <div className="setting-group" style={{ marginTop: '16px' }}>
-                  <label className="group-label">Font Family</label>
-                  <RadioGroup
-                    value={settings.socialFontFamily || 'Impact'}
-                    onChange={(value) => handleSettingsChange({ socialFontFamily: value as string })}
-                    options={[
-                      { value: 'Impact', label: 'Impact (Default Kick)', icon: 'Aa' },
-                      { value: 'var(--font-anton)', label: 'Anton (Heavy Block)', icon: 'Aa' },
-                      { value: 'var(--font-bebas)', label: 'Bebas Neue (Tall/Clean)', icon: 'Aa' },
-                      { value: 'var(--font-oswald)', label: 'Oswald (Structured)', icon: 'Aa' },
-                      { value: 'var(--font-russo)', label: 'Russo One (Tech/Wide)', icon: 'Aa' },
-                      { value: 'var(--font-righteous)', label: 'Righteous (Modern/Round)', icon: 'Aa' },
-                      { value: 'var(--font-marker)', label: 'Permanent Marker (Handwritten)', icon: 'Aa' },
-                      { value: 'var(--font-bangers)', label: 'Bangers (Comic Book)', icon: 'Aa' }
-                    ]}
-                  />
-                </div>
+                  <div>
+                    <label className="group-label" style={{ marginBottom: '6px' }}>Enable Platforms</label>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: '8px' }}>
+                      {[
+                        { key: 'socialKickEnabled', label: '💚 Kick' },
+                        { key: 'socialTwitchEnabled', label: '💜 Twitch' },
+                        { key: 'socialYoutubeEnabled', label: '❤️ YouTube' },
+                        { key: 'socialInstagramEnabled', label: '📸 Instagram' },
+                        { key: 'socialTiktokEnabled', label: '🎵 TikTok' },
+                        { key: 'socialXEnabled', label: '𝕏 X / Twitter' },
+                      ].map((plat) => (
+                        <ToggleSwitchRow
+                          key={plat.key}
+                          title={plat.label}
+                          checked={(settings as unknown as Record<string, boolean | undefined>)[plat.key] ?? false}
+                          onChange={(checked) => handleSettingsChange({ [plat.key]: checked } as Partial<OverlaySettings>)}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                </AdminSubcard>
 
-                {/* Position and Background */}
-                <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap', marginTop: '16px' }}>
-                  <div style={{ flex: '1 1 220px', minWidth: 'min(100%, 220px)' }}>
-                    <label className="group-label">Position</label>
+                {/* Text Theme & Font */}
+                <AdminSubcard title="🎨 Style & Typography">
+                  <div>
+                    <label className="group-label" style={{ marginBottom: '6px' }}>Rotator Style Theme</label>
+                    <RadioGroup
+                      value={settings.socialTextTheme || 'default'}
+                      onChange={(value) => handleSettingsChange({ socialTextTheme: value as any })}
+                      options={[
+                        { value: 'default', label: 'Default', icon: '📝', description: 'Bold sans-serif pill' },
+                        { value: 'neon', label: 'Neon Cyberpunk', icon: '💻', description: 'Glowy cyan HUD' },
+                        { value: 'retro', label: 'Retro Arcade', icon: '🕹️', description: '1980s monospaced border' },
+                        { value: 'bold', label: 'Bold Striped', icon: '🚧', description: 'Heavy warning stripes' },
+                        { value: 'impact', label: 'Comic Impact', icon: '💥', description: 'High-contrast comic' }
+                      ]}
+                    />
+                  </div>
+
+                  <div>
+                    <label className="group-label" style={{ marginBottom: '6px' }}>Font Family</label>
+                    <div className="font-swatch-grid">
+                      {[
+                        { value: 'Impact', label: 'Impact', tag: 'Default', ff: 'Impact, sans-serif' },
+                        { value: 'var(--font-anton)', label: 'Anton', tag: 'Block', ff: "'Anton', sans-serif" },
+                        { value: 'var(--font-bebas)', label: 'Bebas Neue', tag: 'Tall', ff: "'Bebas Neue', sans-serif" },
+                        { value: 'var(--font-oswald)', label: 'Oswald', tag: 'Sharp', ff: "'Oswald', sans-serif" },
+                        { value: 'var(--font-russo)', label: 'Russo One', tag: 'Tech', ff: "'Russo One', sans-serif" },
+                        { value: 'var(--font-poppins)', label: 'Poppins', tag: 'Modern', ff: "'Poppins', sans-serif" },
+                        { value: 'var(--font-orbitron)', label: 'Orbitron', tag: 'Sci-Fi', ff: "'Orbitron', sans-serif" },
+                        { value: 'var(--font-space-grotesk)', label: 'Space Grotesk', tag: 'Clean', ff: "'Space Grotesk', sans-serif" },
+                        { value: 'var(--font-righteous)', label: 'Righteous', tag: 'Rounded', ff: "'Righteous', cursive" },
+                        { value: 'var(--font-marker)', label: 'Permanent Marker', tag: 'Street', ff: "'Permanent Marker', cursive" },
+                        { value: 'var(--font-bangers)', label: 'Bangers', tag: 'Comic', ff: "'Bangers', cursive" },
+                      ].map((f) => {
+                        const isSelected = (settings.socialFontFamily || 'Impact') === f.value;
+                        return (
+                          <button
+                            key={f.value}
+                            type="button"
+                            className={`font-swatch-card ${isSelected ? 'active' : ''}`}
+                            onClick={() => handleSettingsChange({ socialFontFamily: f.value })}
+                          >
+                            <span className="font-swatch-sample" style={{ fontFamily: f.ff }}>@HANDLE</span>
+                            <div className="font-swatch-meta">
+                              <span className="font-swatch-name">{f.label}</span>
+                              <span className="font-swatch-tag">{f.tag}</span>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </AdminSubcard>
+
+                {/* Position, Scale, Background & Animation Loop */}
+                <AdminSubcard title="📐 Position, Scale & Animation">
+                  <div>
+                    <label className="group-label" style={{ marginBottom: '6px' }}>Screen Edge Anchor</label>
                     <RadioGroup
                       value={settings.socialPosition || 'top-middle'}
                       onChange={(value) => handleSettingsChange({ socialPosition: value as any })}
@@ -7276,128 +6827,75 @@ export default function AdminPage() {
                       ]}
                     />
                   </div>
-                  <div className="setting-group" style={{ flex: 1, minWidth: '200px' }}>
-                    <label className="group-label">Offset Position ({settings.socialX || 0}, {settings.socialY || 0})</label>
-                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px', padding: '12px', background: 'rgba(255,255,255,0.05)', borderRadius: '8px' }}>
-                      {/* Up Button */}
-                      <button
-                        className="btn btn-secondary btn-small"
-                        style={{ padding: '2px 12px', fontSize: '1.2em', lineHeight: 1 }}
-                        onClick={() => handleSettingsChange({ socialY: (settings.socialY || 0) + 10 })}
-                      >
-                        ▲
-                      </button>
 
-                      <div style={{ display: 'flex', gap: '8px' }}>
-                        {/* Left Button */}
-                        <button
-                          className="btn btn-secondary btn-small"
-                          style={{ padding: '2px 12px', fontSize: '1.2em', lineHeight: 1 }}
-                          onClick={() => handleSettingsChange({ socialX: (settings.socialX || 0) - 10 })}
-                        >
-                          ◀
-                        </button>
-
-                        {/* Reset Button */}
-                        <button
-                          className="btn btn-secondary btn-small"
-                          style={{ padding: '2px 8px', fontSize: '0.8em', fontWeight: 'bold' }}
-                          onClick={() => handleSettingsChange({ socialX: 0, socialY: 0 })}
-                        >
-                          Reset
-                        </button>
-
-                        {/* Right Button */}
-                        <button
-                          className="btn btn-secondary btn-small"
-                          style={{ padding: '2px 12px', fontSize: '1.2em', lineHeight: 1 }}
-                          onClick={() => handleSettingsChange({ socialX: (settings.socialX || 0) + 10 })}
-                        >
-                          ▶
-                        </button>
-                      </div>
-
-                      {/* Down Button */}
-                      <button
-                        className="btn btn-secondary btn-small"
-                        style={{ padding: '2px 12px', fontSize: '1.2em', lineHeight: 1 }}
-                        onClick={() => handleSettingsChange({ socialY: (settings.socialY || 0) - 10 })}
-                      >
-                        ▼
-                      </button>
-                    </div>
-                  </div>
-                  <div style={{ flex: 1, minWidth: '200px', display: 'flex', alignItems: 'center' }}>
-                    <label className="checkbox-label" style={{ marginTop: '24px' }}>
-                      <input
-                        type="checkbox"
-                        checked={settings.socialShowBackground ?? true}
-                        onChange={(e) => handleSettingsChange({ socialShowBackground: e.target.checked })}
-                        className="checkbox-input"
-                      />
-                      <span className="checkbox-text">Show Rotator Background Pill</span>
-                    </label>
-                  </div>
-                </div>
-                
-                {/* Scale */}
-                <div style={{ marginTop: '16px', maxWidth: '300px' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                    <label style={{ fontSize: '0.85em', opacity: 0.8 }}>Scale</label>
-                    <span style={{ fontSize: '0.85em' }}>{Math.round((settings.socialScale || 1) * 100)}%</span>
-                  </div>
-                  <input
-                    type="range"
-                    min="0.5"
-                    max="2"
-                    step="0.1"
-                    className="range-slider"
-                    value={settings.socialScale || 1}
-                    onChange={(e) => handleSettingsChange({ socialScale: parseFloat(e.target.value) })}
-                    style={{ width: '100%' }}
-                  />
-                </div>
-                {/* Animation Loop */}
-                <div style={{ marginTop: '24px', paddingTop: '16px', borderTop: '1px solid var(--border-color)' }}>
-                  <label className="checkbox-label" style={{ marginBottom: '12px' }}>
-                    <input
-                      type="checkbox"
-                      checked={settings.socialLoopAnimation ?? false}
-                      onChange={(e) => handleSettingsChange({ socialLoopAnimation: e.target.checked })}
-                      className="checkbox-input"
+                  <div className="ltw-layout-pair">
+                    <ScaleSliderBox
+                      title="🔍 Rotator Scale"
+                      value={settings.socialScale || 1}
+                      min={0.5}
+                      max={2.0}
+                      step={0.1}
+                      defaultValue={1.0}
+                      minLabel="50%"
+                      midLabel="100%"
+                      maxLabel="200%"
+                      onChange={(val) => handleSettingsChange({ socialScale: val })}
                     />
-                    <span className="checkbox-text">Enable Show/Hide Animation Loop</span>
-                  </label>
+                    <PositionDPadBox
+                      label="📍 Offset Position"
+                      x={settings.socialX || 0}
+                      y={settings.socialY || 0}
+                      yUpSign={1}
+                      onChange={(nextX, nextY) => handleSettingsChange({ socialX: nextX, socialY: nextY })}
+                      onReset={() => handleSettingsChange({ socialX: 0, socialY: 0 })}
+                    />
+                  </div>
+
+                  <div className="ltw-toggle-stack">
+                    <ToggleSwitchRow
+                      title="🎨 Show Rotator Background Pill"
+                      description="Display a dark frosted pill card behind your social handle."
+                      checked={settings.socialShowBackground ?? true}
+                      onChange={(checked) => handleSettingsChange({ socialShowBackground: checked })}
+                    />
+                    <ToggleSwitchRow
+                      title="🔁 Enable Show/Hide Animation Loop"
+                      description="Automatically show for a set number of minutes, then hide periodically."
+                      checked={settings.socialLoopAnimation ?? false}
+                      onChange={(checked) => handleSettingsChange({ socialLoopAnimation: checked })}
+                    />
+                  </div>
 
                   {settings.socialLoopAnimation && (
-                    <div style={{ display: 'flex', gap: '16px', marginTop: '12px' }}>
-                      <div style={{ flex: 1 }}>
-                        <label className="group-label" style={{ fontSize: '0.85em', opacity: 0.8 }}>Show Duration (mins)</label>
+                    <div className="ltw-field-grid">
+                      <div>
+                        <label className="group-label">Show Duration (mins)</label>
                         <input
                           type="number"
                           className="text-input"
                           min="1"
                           value={settings.socialLoopShowDuration ?? 15}
                           onChange={(e) => handleSettingsChange({ socialLoopShowDuration: Math.max(1, parseInt(e.target.value) || 15) })}
-                          style={{ marginTop: '4px' }}
+                          style={{ width: '100%' }}
                         />
                       </div>
-                      <div style={{ flex: 1 }}>
-                        <label className="group-label" style={{ fontSize: '0.85em', opacity: 0.8 }}>Hide Duration (mins)</label>
+                      <div>
+                        <label className="group-label">Hide Duration (mins)</label>
                         <input
                           type="number"
                           className="text-input"
                           min="1"
                           value={settings.socialLoopHideDuration ?? 15}
                           onChange={(e) => handleSettingsChange({ socialLoopHideDuration: Math.max(1, parseInt(e.target.value) || 15) })}
-                          style={{ marginTop: '4px' }}
+                          style={{ width: '100%' }}
                         />
                       </div>
                     </div>
                   )}
-                </div>
+                </AdminSubcard>
               </>
             )}
+            </div>
           </CollapsibleSection>
 
           {/* URL List Section */}
@@ -7406,10 +6904,17 @@ export default function AdminPage() {
             title="Custom Links & Embeds"
             icon="🔗"
             hidden={!isSectionVisible('urls')}
+            headerRight={
+              <AdminHeaderPill
+                active={(settings.urls || []).some((u) => u.active)}
+                label={`${(settings.urls || []).filter((u) => u.active).length} Active / ${(settings.urls || []).length} Total`}
+              />
+            }
             isCollapsed={isSectionCollapsed('urls')}
             onToggle={() => toggleSection('urls')}
           >
-            <div className="setting-group">
+            <div className="ltw-stack">
+              <AdminSubcard title="➕ Add Link or Browser Embed">
               <div className="url-input-group">
                 <div className="url-input-col type-col">
                   <label className="input-label" style={{ fontSize: '0.8em' }}>Type</label>
@@ -7731,6 +7236,7 @@ export default function AdminPage() {
                   ))}
                 </div>
               )}
+            </AdminSubcard>
             </div>
           </CollapsibleSection>
 
