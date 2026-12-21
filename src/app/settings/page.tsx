@@ -554,14 +554,16 @@ export default function SettingsConfigPage() {
             <button type="button" className="btn btn-primary" onClick={() => setShowOverlayPreview(true)} title="Preview full stream overlay (/overlay)">
               👁️ Preview
             </button>
-            <button
+            <a
+              href="/map"
+              target="_blank"
+              rel="noopener noreferrer"
               className="btn btn-secondary"
-              onClick={() => window.open('/map', '_blank')}
               title="Open full-screen map webpage in new tab (/map)"
               style={{ background: 'rgba(56, 189, 248, 0.15)', borderColor: 'rgba(56, 189, 248, 0.35)', color: '#38bdf8', fontWeight: 'bold' }}
             >
               🗺️ Full Map
-            </button>
+            </a>
             <button
               className="btn btn-secondary"
               onClick={async () => {
@@ -891,18 +893,16 @@ export default function SettingsConfigPage() {
                   >
                     📋 Copy Map Link
                   </button>
-                  <button
+                  <a
+                    href={`/map${(settings.mapFormat || '1080p') !== 'fill' ? `?res=${settings.mapFormat || '1080p'}` : ''}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
                     className="btn btn-primary btn-small"
-                    onClick={() => {
-                      const fmt = settings.mapFormat || '1080p';
-                      const url = `/map${fmt !== 'fill' ? `?res=${fmt}` : ''}`;
-                      window.open(url, '_blank');
-                    }}
                     style={{ fontWeight: 'bold' }}
                     title="Open full map webpage in new tab"
                   >
                     🚀 Open Map
-                  </button>
+                  </a>
                 </div>
               </div>
 

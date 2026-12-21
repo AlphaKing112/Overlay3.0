@@ -2032,14 +2032,15 @@ export default function AdminPage() {
                   >
                     📋 Copy OBS URL
                   </button>
-                  <button
-                    type="button"
+                  <a
+                    href="/map"
+                    target="_blank"
+                    rel="noopener noreferrer"
                     className="btn btn-secondary"
-                    onClick={() => window.open('/map', '_blank')}
                     style={{ padding: '8px 14px', minHeight: '38px', fontWeight: 600 }}
                   >
                     🗺️ Full Map
-                  </button>
+                  </a>
                 </div>
               </div>
 
@@ -2614,7 +2615,7 @@ export default function AdminPage() {
                     <select
                       value={settings.mapFormat || '1080p'}
                       onChange={(e) => {
-                        const val = e.target.value as '1080p' | '1080x1920' | 'fill';
+                        const val = e.target.value as '1080p' | '720p' | '1080x1920' | '720x1280' | 'fill';
                         handleSettingsChange({ mapFormat: val });
                       }}
                       className="text-input"
@@ -2633,7 +2634,9 @@ export default function AdminPage() {
                       onClick={() => {
                         const fmt = settings.mapFormat || '1080p';
                         const url = `${window.location.origin}/map${fmt !== 'fill' ? `?res=${fmt}` : ''}`;
-                        navigator.clipboard.writeText(url);
+                        if (navigator.clipboard?.writeText) {
+                          navigator.clipboard.writeText(url).catch(() => {});
+                        }
                         const labels: Record<string, string> = {
                           '1080p': '1080p Horizontal',
                           '720p': '720p Horizontal',
@@ -2649,19 +2652,16 @@ export default function AdminPage() {
                     >
                       📋 Copy Map Link
                     </button>
-                    <button
-                      type="button"
+                    <a
+                      href={`/map${(settings.mapFormat || '1080p') !== 'fill' ? `?res=${settings.mapFormat || '1080p'}` : ''}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
                       className="btn btn-primary btn-small"
-                      onClick={() => {
-                        const fmt = settings.mapFormat || '1080p';
-                        const url = `/map${fmt !== 'fill' ? `?res=${fmt}` : ''}`;
-                        window.open(url, '_blank');
-                      }}
                       style={{ fontWeight: 'bold' }}
                       title="Open full map webpage in new tab"
                     >
                       🚀 Open Map
-                    </button>
+                    </a>
                   </div>
                 </div>
 
