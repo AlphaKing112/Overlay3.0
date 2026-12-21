@@ -444,6 +444,8 @@ export default function MapLibreMinimap({
 
     // Cleanup
     return () => {
+      setMapLoaded(false);
+      lastAppliedStyleRef.current = '';
       if (marker.current) {
         marker.current.remove();
         marker.current = null;
@@ -456,10 +458,28 @@ export default function MapLibreMinimap({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isVisible]); // Only depend on isVisible - lat/lon/zoom intentionally omitted to prevent re-initialization
 
+  // Resize MapLibre canvas whenever minimap dimensions change (e.g. minimapScale slider)
+  useEffect(() => {
+    const el = mapContainer.current;
+    if (!el || !mapLoaded || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => {
+      try {
+        map.current?.resize();
+      } catch {}
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [mapLoaded]);
+
   // Track previous position to calculate movement distance
   const prevPosition = useRef<[number, number] | null>(null);
   const lastUpdateTime = useRef(0);
   const updateTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const targetZoomRef = useRef(targetZoom);
+  useEffect(() => {
+    targetZoomRef.current = targetZoom;
+  }, [targetZoom]);
+  const lastAppliedStyleRef = useRef<string>('');
 
   // Update map center and marker position efficiently
   useEffect(() => {
@@ -502,7 +522,8 @@ export default function MapLibreMinimap({
         const animationDuration = currentMovementDistance > MIN_PAN_DISTANCE ? 800 : 300;
 
         map.current!.easeTo({
-          center: [lon, lat], // Pan map to keep marker centered
+          center: [lon, lat], // Pan map to keep marker centered without fighting zoom updates
+          zoom: targetZoomRef.current,
           duration: animationDuration,
           easing: (t) => t * (2 - t) // ease-out function
         });
@@ -553,26 +574,24 @@ export default function MapLibreMinimap({
 
   // Handle style changes (night/day or manual selection)
   useEffect(() => {
-    if (!map.current) return;
+    if (!map.current || !mapLoaded) return;
 
-    let styleToUse: any = MAP_STYLES.gta5;
+    const resolvedStyleKey =
+      mapStyle === 'dark' ? 'dark' :
+      (mapStyle === 'gta5' || mapStyle === 'gta' || mapStyle === 'standard') ? 'gta5' :
+      (isNight ? 'dark' : 'gta5');
 
-    if (mapStyle === 'dark') {
-      styleToUse = MAP_STYLES.dark;
-    } else if (mapStyle === 'gta5' || mapStyle === 'gta' || mapStyle === 'standard') {
-      styleToUse = MAP_STYLES.gta5;
-    } else {
-      // Auto mode (GTA 5 in daytime, Dark Vector at night)
-      styleToUse = isNight ? MAP_STYLES.dark : MAP_STYLES.gta5;
-    }
+    if (lastAppliedStyleRef.current === resolvedStyleKey) return;
+    lastAppliedStyleRef.current = resolvedStyleKey;
+
+    const styleToUse: any = resolvedStyleKey === 'dark' ? MAP_STYLES.dark : MAP_STYLES.gta5;
 
     try {
       map.current.setStyle(styleToUse);
-      console.log(`🗺️ Map style updated to ${mapStyle === 'auto' ? (isNight ? 'dark' : 'gta5') : mapStyle} mode`);
     } catch (error) {
       console.error('Failed to update map style:', error);
     }
-  }, [isNight, mapStyle]);
+  }, [isNight, mapStyle, mapLoaded]);
 
   if (!isVisible) return null;
 

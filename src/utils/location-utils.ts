@@ -1,6 +1,7 @@
 // === 🌍 LOCATION & GEOGRAPHIC UTILITIES ===
 
-const MAX_CHARACTER_LIMIT = 16; // Single limit for both primary and secondary lines
+const MAX_CHARACTER_LIMIT = 28; // Allow realistic neighbourhoods/cities like Midtown Manhattan without dropping them
+const DISPLAY_CHARACTER_LIMIT = 24;
 
 export interface LocationData {
   country?: string;
@@ -74,11 +75,19 @@ function isLatinScript(name: string): boolean {
     return false;
   }
   
-  // Allow Latin characters (A-Z, a-z), accented Latin (À-ÿ), spaces, hyphens, apostrophes, periods, numbers
-  // This covers: Basic Latin, Latin-1 Supplement (accents), and common punctuation
-  const latinPattern = /^[A-Za-zÀ-ÿ\s\-'.,0-9]+$/;
-  
+  // Allow Latin Basic + Latin-1 + Latin Extended-A/B + Latin Extended Additional (Polish, Turkish, Vietnamese, etc.)
+  const latinPattern = /^[A-Za-z\u00C0-\u024F\u1E00-\u1EFF\s\-'.,0-9]+$/;
+
   return latinPattern.test(trimmed);
+}
+
+/**
+ * Keeps overly long administrative names compact for overlay cards
+ */
+function truncateLocationName(name: string): string {
+  const trimmed = name.trim();
+  if (trimmed.length <= DISPLAY_CHARACTER_LIMIT) return trimmed;
+  return `${trimmed.slice(0, DISPLAY_CHARACTER_LIMIT - 1).trimEnd()}…`;
 }
 
 /**
@@ -203,7 +212,7 @@ function getLocationByPrecision(
       const value = location[field] as string | undefined;
       if (value && isValidLocationName(value)) {
         // Normalize to English before returning
-        return normalizeToEnglish(value);
+        return truncateLocationName(normalizeToEnglish(value));
       }
     }
     return null;
@@ -599,7 +608,7 @@ function getNextBroadestCategory(
           continue; // Try next field in same category
         }
         // Found a non-overlapping value in this category
-        return value;
+        return truncateLocationName(value);
       }
     }
     // All fields in this category either overlap or are invalid - move to next category
@@ -811,8 +820,9 @@ export function calculateDistanceProgress({
     const startLon = settings.startLon ?? (sessionStartCoords ? sessionStartCoords[1] : (currentGpsCoords ? currentGpsCoords[1] : destLon));
 
     const totalMeters = distanceInMeters(startLat, startLon, destLat, destLon);
-    goal = Math.round((totalMeters * unitFactor) * 10) / 10;
-    if (goal <= 0) goal = 0.1;
+    const precisionFactor = (unit !== 'm' && (totalMeters * unitFactor) < 2) ? 100 : 10;
+    goal = Math.round((totalMeters * unitFactor) * precisionFactor) / precisionFactor;
+    if (goal <= 0) goal = unit === 'm' ? 1 : 0.05;
 
     if (currentGpsCoords) {
       const remainingMeters = distanceInMeters(currentGpsCoords[0], currentGpsCoords[1], destLat, destLon);
@@ -823,7 +833,7 @@ export function calculateDistanceProgress({
         ? totalMeters
         : Math.max(0, Math.min(totalMeters, totalMeters - remainingMeters));
 
-      current = Math.round((traveledMeters * unitFactor) * 10) / 10;
+      current = Math.round((traveledMeters * unitFactor) * precisionFactor) / precisionFactor;
       if (isArrived) current = goal;
     } else {
       // When no live GPS stream, use settings.distanceCurrent directly
@@ -832,7 +842,9 @@ export function calculateDistanceProgress({
   }
   // 3) Auto GPS Tracking Mode
   else if (settings.distanceAutoGps) {
-    current = Math.round(((settings.distanceCurrent || 0) + (totalDistanceTracked * unitFactor)) * 10) / 10;
+    const rawAuto = (settings.distanceCurrent || 0) + (totalDistanceTracked * unitFactor);
+    const autoPrecision = (unit !== 'm' && goal < 2) ? 100 : 10;
+    current = Math.round(rawAuto * autoPrecision) / autoPrecision;
   }
   // 4) Manual Mode
   else {

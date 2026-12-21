@@ -275,6 +275,10 @@ function FullMapContent() {
 
   // Live Settings State
   const [settings, setSettings] = useState<OverlaySettings>(DEFAULT_OVERLAY_SETTINGS);
+  const settingsRef = useRef<OverlaySettings>(DEFAULT_OVERLAY_SETTINGS);
+  useEffect(() => {
+    settingsRef.current = settings;
+  }, [settings]);
 
   // Map state
   const mapContainer = useRef<HTMLDivElement>(null);
@@ -385,6 +389,8 @@ function FullMapContent() {
   const lastCoordsRef = useRef<[number, number] | null>(null);
   const lastCoordsTimestampRef = useRef<number>(0);
   const lastLocationFetchTime = useRef<number>(0);
+  const registeredRtirlKeyRef = useRef<string>('');
+  const sunriseSunsetRef = useRef<SunriseSunsetData | null>(null);
 
   // Zoom state (Query override > settings > default 15)
   const resolvedTargetZoom = typeof queryZoom === 'number' && !isNaN(queryZoom) && queryZoom > 0
@@ -432,6 +438,18 @@ function FullMapContent() {
       }
     };
 
+    let bc: BroadcastChannel | null = null;
+    if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
+      try {
+        bc = new BroadcastChannel('overlay-settings-channel');
+        bc.onmessage = (event) => {
+          if (event.data && typeof event.data === 'object' && isActive) {
+            setSettings(prev => ({ ...DEFAULT_OVERLAY_SETTINGS, ...prev, ...event.data }));
+          }
+        };
+      } catch {}
+    }
+
     const schedulePoll = (delayMs?: number) => {
       if (!isActive) return;
       if (pollTimer) clearTimeout(pollTimer);
@@ -457,6 +475,9 @@ function FullMapContent() {
     return () => {
       isActive = false;
       if (pollTimer) clearTimeout(pollTimer);
+      if (bc) {
+        try { bc.close(); } catch {}
+      }
       if (typeof document !== 'undefined') {
         document.removeEventListener('visibilitychange', handleVisibility);
       }
@@ -501,14 +522,14 @@ function FullMapContent() {
   }, [mapLoaded, aspectRatio]);
 
 
-  // Update Trail layer visibility on the live map
+  // Center map cleanly on saved start coordinates before live GPS arrives
   useEffect(() => {
-    if (!mapRef.current || !mapLoaded) return;
-    const map = mapRef.current;
-    if (map.getLayer('gps-trail-layer')) {
-      map.setLayoutProperty('gps-trail-layer', 'visibility', showTrail ? 'visible' : 'none');
+    if (hasValidGps || !mapLoaded || !mapRef.current) return;
+    if (typeof settings.startLat === 'number' && typeof settings.startLon === 'number') {
+      mapRef.current.jumpTo({ center: [settings.startLon, settings.startLat] });
+      markerRef.current?.setLngLat([settings.startLon, settings.startLat]);
     }
-  }, [showTrail, mapLoaded]);
+  }, [hasValidGps, mapLoaded, settings.startLat, settings.startLon]);
 
   // Local Clock updater based on timezone
   useEffect(() => {
@@ -766,18 +787,21 @@ function FullMapContent() {
     }
   }, [mapLoaded, isFollowing, currentSpeed]);
 
-  // Reverse geocode location & timezone on coordinate changes
+  // Reverse geocode location & timezone on coordinate changes (uses /settings runtime keys + env fallbacks)
   const fetchLocationData = useCallback(async (lat: number, lon: number) => {
     const now = Date.now();
     if (now - lastLocationFetchTime.current < 20000) return; // 20s rate limit
     lastLocationFetchTime.current = now;
 
+    const effectiveLocationIqKey = (settingsRef.current.locationIqKey || API_KEYS.LOCATIONIQ || '').trim();
+    const effectiveOpenWeatherKey = (settingsRef.current.openWeatherKey || API_KEYS.OPENWEATHER || '').trim();
+
     try {
-      if (API_KEYS.LOCATIONIQ && checkRateLimit('locationiq')) {
-        const result: any = await fetchLocationFromLocationIQ(lat, lon, API_KEYS.LOCATIONIQ);
+      if (effectiveLocationIqKey && checkRateLimit('locationiq')) {
+        const result: any = await fetchLocationFromLocationIQ(lat, lon, effectiveLocationIqKey);
         if (result && result.location) {
           const loc: LocationData = result.location;
-          const formatted = formatLocation(loc, settings.locationDisplay || 'city');
+          const formatted = formatLocation(loc, settingsRef.current.locationDisplay || 'city');
           setLocationName({
             primary: formatted.primary || loc.city || loc.town || 'Current Location',
             secondary: formatted.secondary || loc.country,
@@ -798,90 +822,117 @@ function FullMapContent() {
         }
       }
 
-      // Check day/night status and timezone from OpenWeatherMap
-      if (API_KEYS.OPENWEATHER) {
-        const weatherRes = await fetchWeatherAndTimezoneFromOpenWeatherMap(lat, lon, API_KEYS.OPENWEATHER);
+      // Check day/night status and timezone from OpenWeatherMap (or cached sunriseSunset)
+      let activeTz = timezone;
+      if (effectiveOpenWeatherKey && checkRateLimit('openweathermap')) {
+        const weatherRes = await fetchWeatherAndTimezoneFromOpenWeatherMap(lat, lon, effectiveOpenWeatherKey);
+        if (weatherRes?.sunriseSunset) {
+          sunriseSunsetRef.current = weatherRes.sunriseSunset;
+        }
         if (weatherRes && weatherRes.timezone) {
+          activeTz = weatherRes.timezone;
           setTimezone(weatherRes.timezone);
-          setIsNight(isNightTimeFallback(weatherRes.timezone));
+        }
+      }
+
+      if (sunriseSunsetRef.current?.sunrise && sunriseSunsetRef.current?.sunset) {
+        const nowMs = Date.now();
+        const sunriseMs = Date.parse(sunriseSunsetRef.current.sunrise);
+        const sunsetMs = Date.parse(sunriseSunsetRef.current.sunset);
+        if (!Number.isNaN(sunriseMs) && !Number.isNaN(sunsetMs)) {
+          setIsNight(nowMs < sunriseMs || nowMs > sunsetMs);
         } else {
-          setIsNight(isNightTimeFallback(timezone || undefined));
+          setIsNight(isNightTimeFallback(activeTz || undefined));
         }
       } else {
-        setIsNight(isNightTimeFallback(timezone || undefined));
+        setIsNight(isNightTimeFallback(activeTz || undefined));
       }
     } catch (e) {
       console.warn('Full map location fetch error:', e);
     }
-  }, [settings.locationDisplay, timezone]);
+  }, [timezone]);
 
-  // RealtimeIRL (RTIRL) Client Setup
+  // RealtimeIRL (RTIRL) Client Setup (supports runtime key saved in /settings or env)
+  const effectiveRtirlKey = (settings.rtirlPullKey || API_KEYS.RTIRL || '').trim();
+  const updateMapPositionRef = useRef(updateMapPosition);
+  const fetchLocationDataRef = useRef(fetchLocationData);
   useEffect(() => {
+    updateMapPositionRef.current = updateMapPosition;
+    fetchLocationDataRef.current = fetchLocationData;
+  }, [updateMapPosition, fetchLocationData]);
+
+  useEffect(() => {
+    if (!effectiveRtirlKey) return;
+
     const setupListener = () => {
-      if (typeof window !== 'undefined' && window.RealtimeIRL && API_KEYS.RTIRL) {
-        try {
-          window.RealtimeIRL.forPullKey(API_KEYS.RTIRL).addListener((payload: any) => {
-            if (!payload || typeof payload !== 'object') return;
+      if (typeof window === 'undefined' || !window.RealtimeIRL) return;
+      if (registeredRtirlKeyRef.current === effectiveRtirlKey) return;
+      const listenerKey = effectiveRtirlKey;
+      registeredRtirlKeyRef.current = listenerKey;
 
-            let lat: number | null = null;
-            let lon: number | null = null;
+      try {
+        window.RealtimeIRL.forPullKey(listenerKey).addListener((payload: any) => {
+          if (registeredRtirlKeyRef.current !== listenerKey) return;
+          if (!payload || typeof payload !== 'object') return;
 
-            if (payload.location) {
-              lat = payload.location.lat ?? payload.location.latitude ?? null;
-              lon = payload.location.lon ?? payload.location.longitude ?? null;
+          let lat: number | null = null;
+          let lon: number | null = null;
+
+          if (payload.location) {
+            lat = payload.location.lat ?? payload.location.latitude ?? null;
+            lon = payload.location.lon ?? payload.location.longitude ?? null;
+          }
+
+          if (lat !== null && lon !== null && lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180) {
+            setCoords([lat, lon]);
+            setHasValidGps(true);
+
+            // Calculate Speed
+            let spd = 0;
+            if (typeof payload.speed === 'number' && payload.speed >= 0) {
+              spd = Math.round(payload.speed * 3.6); // m/s to km/h
+            } else if (lastCoordsRef.current && lastCoordsTimestampRef.current > 0) {
+              const moved = distanceInMeters(lat, lon, lastCoordsRef.current[0], lastCoordsRef.current[1]);
+              const timeDiff = (Date.now() - lastCoordsTimestampRef.current) / 1000;
+              if (timeDiff > 0.5) spd = Math.round((moved / timeDiff) * 3.6);
+            }
+            setCurrentSpeed(spd);
+
+            // Calculate Heading
+            let hdg = 0;
+            if (typeof payload.bearing === 'number' || typeof payload.heading === 'number') {
+              hdg = payload.bearing ?? payload.heading;
+            } else if (lastCoordsRef.current) {
+              const dLon = (lon - lastCoordsRef.current[1]) * (Math.PI / 180);
+              const lat1 = lastCoordsRef.current[0] * (Math.PI / 180);
+              const lat2 = lat * (Math.PI / 180);
+              const y = Math.sin(dLon) * Math.cos(lat2);
+              const x = Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLon);
+              hdg = (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
+            }
+            setHeading(Math.round(hdg));
+
+            // Extract Altitude
+            if (payload.altitude !== undefined) {
+              if (typeof payload.altitude === 'number') {
+                setCurrentAltitude(Math.round(payload.altitude));
+              } else if (payload.altitude && typeof payload.altitude.EGM96 === 'number') {
+                setCurrentAltitude(Math.round(payload.altitude.EGM96));
+              }
             }
 
-            if (lat !== null && lon !== null && lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180) {
-              setCoords([lat, lon]);
-              setHasValidGps(true);
+            lastCoordsRef.current = [lat, lon];
+            lastCoordsTimestampRef.current = Date.now();
 
-              // Calculate Speed
-              let spd = 0;
-              if (typeof payload.speed === 'number' && payload.speed >= 0) {
-                spd = Math.round(payload.speed * 3.6); // m/s to km/h
-              } else if (lastCoordsRef.current && lastCoordsTimestampRef.current > 0) {
-                const moved = distanceInMeters(lat, lon, lastCoordsRef.current[0], lastCoordsRef.current[1]);
-                const timeDiff = (Date.now() - lastCoordsTimestampRef.current) / 1000;
-                if (timeDiff > 0.5) spd = Math.round((moved / timeDiff) * 3.6);
-              }
-              setCurrentSpeed(spd);
+            // Update map and marker
+            updateMapPositionRef.current(lat, lon, hdg);
 
-              // Calculate Heading
-              let hdg = 0;
-              if (typeof payload.bearing === 'number' || typeof payload.heading === 'number') {
-                hdg = payload.bearing ?? payload.heading;
-              } else if (lastCoordsRef.current) {
-                const dLon = (lon - lastCoordsRef.current[1]) * (Math.PI / 180);
-                const lat1 = lastCoordsRef.current[0] * (Math.PI / 180);
-                const lat2 = lat * (Math.PI / 180);
-                const y = Math.sin(dLon) * Math.cos(lat2);
-                const x = Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLon);
-                hdg = (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
-              }
-              setHeading(Math.round(hdg));
-
-              // Extract Altitude
-              if (payload.altitude !== undefined) {
-                if (typeof payload.altitude === 'number') {
-                  setCurrentAltitude(Math.round(payload.altitude));
-                } else if (payload.altitude && typeof payload.altitude.EGM96 === 'number') {
-                  setCurrentAltitude(Math.round(payload.altitude.EGM96));
-                }
-              }
-
-              lastCoordsRef.current = [lat, lon];
-              lastCoordsTimestampRef.current = Date.now();
-
-              // Update map and marker
-              updateMapPosition(lat, lon, hdg);
-
-              // Update Location Info
-              fetchLocationData(lat, lon);
-            }
-          });
-        } catch (err) {
-          console.error('Failed to register RTIRL listener for map:', err);
-        }
+            // Update Location Info
+            fetchLocationDataRef.current(lat, lon);
+          }
+        });
+      } catch (err) {
+        console.error('Failed to register RTIRL listener for map:', err);
       }
     };
 
@@ -894,7 +945,7 @@ function FullMapContent() {
       script.onload = setupListener;
       document.body.appendChild(script);
     }
-  }, [updateMapPosition, fetchLocationData]);
+  }, [effectiveRtirlKey]);
 
   // Copy Map Link Helper with Aspect Ratio, Style, and UI parameters
   const copyMapLink = () => {

@@ -84,7 +84,10 @@ export const DistanceTracker: React.FC<DistanceTrackerProps> = ({
   showRemaining = true,
   isDestinationMode = false,
 }) => {
-  const [shouldRender, setShouldRender] = useState(visible);
+  const [shouldRender, setShouldRender] = useState(visible || isDemo);
+  if ((visible || isDemo) && !shouldRender) {
+    setShouldRender(true);
+  }
   const [activeLabelIndex, setActiveLabelIndex] = useState(0);
   const [labelFadeState, setLabelFadeState] = useState<'in' | 'out'>('in');
 
@@ -146,10 +149,7 @@ export const DistanceTracker: React.FC<DistanceTrackerProps> = ({
   const displayedLabelText = availableLabels[safeLabelIndex] || availableLabels[0] || '';
 
   useEffect(() => {
-    if (visible || isDemo) {
-      setShouldRender(true);
-      return;
-    }
+    if (visible || isDemo) return;
     const timer = setTimeout(() => setShouldRender(false), 400);
     return () => clearTimeout(timer);
   }, [visible, isDemo]);
@@ -336,11 +336,14 @@ export const DistanceTracker: React.FC<DistanceTrackerProps> = ({
           display: flex;
           align-items: center;
           gap: 8px;
-          flex-shrink: 0;
+          flex: 0 1 auto;
+          min-width: 0;
+          max-width: ${styleVariant === 'compact' ? '165px' : '225px'};
         }
 
         .distance-activity-icon {
           font-size: 18px;
+          flex-shrink: 0;
           filter: drop-shadow(0 0 6px ${theme.glow});
           display: inline-block;
           animation: floatBounce 2.4s ease-in-out infinite;
@@ -354,6 +357,9 @@ export const DistanceTracker: React.FC<DistanceTrackerProps> = ({
           text-transform: uppercase;
           text-shadow: 0 0 8px ${theme.glow};
           white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          max-width: 100%;
           font-family: ${fontFamilyStyle};
           transition: opacity 0.4s ease, transform 0.4s ease;
           display: inline-block;

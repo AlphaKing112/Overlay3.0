@@ -4843,19 +4843,19 @@ function OverlayPage() {
                   ...prev,
                   startLat: capturedStartLat,
                   startLon: capturedStartLon,
+                  distanceCurrent: 0,
                 }));
                 fetch('/api/save-settings', {
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({ settings: { startLat: capturedStartLat, startLon: capturedStartLon } })
+                  body: JSON.stringify({ settings: { startLat: capturedStartLat, startLon: capturedStartLon, distanceCurrent: 0 } })
                 }).catch(err => OverlayLogger.error('Failed to save auto-captured start coords:', err));
                 OverlayLogger.overlay(`Auto-captured journey start location from RealtimeIRL: ${capturedStartLat}, ${capturedStartLon}`);
               }
-              // Update total distance if moving
-              if (prevCoords && roundedSpeed > 1) { // Only track if moving > 1 km/h to avoid GPS noise
+              // Update total distance if moving (ignore tiny <5m stationary GPS drift)
+              if (prevCoords && roundedSpeed > 1) {
                 const moved = distanceInMeters(lat, lon, prevCoords[0], prevCoords[1]);
-                // Sanity check: don't add more than 500m in a single update (likely GPS jump)
-                if (moved > 0 && moved < 500) {
+                if (moved >= 5 && moved < 500) {
                   setTotalDistanceTracked(prev => prev + moved);
                 }
               }
@@ -5294,6 +5294,7 @@ function OverlayPage() {
       setCurrentSpeed(18);
       setCurrentAltitude(42);
       setCurrentBitrate(4500);
+      setMapCoords([40.7549, -73.9840]);
     } else if (previewFlag) {
       setTimezone((prev) => prev || Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/New_York');
     }
@@ -6407,7 +6408,7 @@ function OverlayPage() {
                 [settings.minimapPosition === 'right' ? 'right' : 'left']: '20px',
                 width: `${200 * ((settings.minimapScale || 100) / 100)}px`,
                 height: `${200 * ((settings.minimapScale || 100) / 100)}px`,
-                transform: `translate(${settings.minimapX || 0}px, ${-(Math.abs(settings.minimapY || 0) > 400 ? 0 : (settings.minimapY || 0))}px) 
+                transform: `translate(${settings.minimapX || 0}px, ${-Math.max(-600, Math.min(600, settings.minimapY || 0))}px) 
                             ${!minimapVisible ? 'scale(0.7) translateY(40px) rotate(8deg)' : 'scale(1) translateY(0) rotate(0deg)'}`,
                 transition: 'all 0.8s cubic-bezier(0.34, 1.56, 0.64, 1)',
                 zIndex: 100,
@@ -6418,23 +6419,19 @@ function OverlayPage() {
                 boxShadow: (minimapVisible && settings.showBackground) ? '0 10px 30px rgba(0, 0, 0, 0.4)' : 'none'
               }}
             >
-              {sunriseSunset ? (
-                <ErrorBoundary fallback={<div className="minimap-placeholder" style={{ width: '100%', height: '100%' }}>Map unavailable</div>}>
-                  <MapLibreMinimap
-                    lat={mapCoords[0]}
-                    lon={mapCoords[1]}
-                    isVisible={minimapVisible}
-                    zoomLevel={settings.mapZoomLevel}
-                    customZoom={settings.customMapZoom}
-                    timezone={timezone || undefined}
-                    isNight={isNightTime}
-                    mapStyle={settings.mapStyle}
-                    shape={settings.minimapShape || 'circle'}
-                  />
-                </ErrorBoundary>
-              ) : (
-                <div className="minimap-placeholder" style={{ width: '100%', height: '100%' }}>Loading map...</div>
-              )}
+              <ErrorBoundary fallback={<div className="minimap-placeholder" style={{ width: '100%', height: '100%' }}>Map unavailable</div>}>
+                <MapLibreMinimap
+                  lat={mapCoords[0]}
+                  lon={mapCoords[1]}
+                  isVisible={minimapVisible}
+                  zoomLevel={settings.mapZoomLevel}
+                  customZoom={settings.customMapZoom}
+                  timezone={timezone || undefined}
+                  isNight={isNightTime}
+                  mapStyle={settings.mapStyle}
+                  shape={settings.minimapShape || 'circle'}
+                />
+              </ErrorBoundary>
             </div>
           )
         }
