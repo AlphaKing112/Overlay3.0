@@ -3325,4 +3325,214 @@ html, body {
   }
 }
 
+/* Mobile-Friendly 16:9 Overlay Preview Modal */
+.overlay-preview-backdrop {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  z-index: 10050;
+  background: rgba(2, 6, 23, 0.92);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  display: flex;
+  flex-direction: column;
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+}
+
+.overlay-preview-shell {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+
+.overlay-preview-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+  background: rgba(15, 23, 42, 0.92);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+.overlay-preview-title-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.overlay-preview-title {
+  font-size: 0.95rem;
+  color: #f8fafc;
+}
+
+.overlay-preview-badge {
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(59, 130, 246, 0.22);
+  border: 1px solid rgba(96, 165, 250, 0.45);
+  color: #93c5fd;
+  letter-spacing: 0.04em;
+}
+
+.overlay-preview-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.overlay-preview-pill-group {
+  display: inline-flex;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  padding: 2px;
+  gap: 2px;
+}
+
+.overlay-preview-pill {
+  padding: 4px 8px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: #cbd5e1;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.overlay-preview-pill.active {
+  background: rgba(59, 130, 246, 0.35);
+  color: #ffffff;
+}
+
+.overlay-preview-action-btn,
+.overlay-preview-close-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.07);
+  color: #f8fafc;
+  font-size: 0.78rem;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.overlay-preview-close-btn {
+  background: rgba(239, 68, 68, 0.2);
+  border-color: rgba(248, 113, 113, 0.45);
+  color: #fecaca;
+  padding: 5px 11px;
+}
+
+.overlay-preview-stage {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  width: 100%;
+}
+
+.overlay-preview-frame-wrap {
+  position: relative;
+  overflow: hidden;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.65);
+  flex-shrink: 0;
+}
+
+.overlay-preview-frame-wrap.bg-irl {
+  background:
+    radial-gradient(circle at 22% 28%, rgba(56, 189, 248, 0.26), transparent 45%),
+    radial-gradient(circle at 78% 22%, rgba(251, 146, 60, 0.24), transparent 42%),
+    radial-gradient(circle at 50% 85%, rgba(168, 85, 247, 0.2), transparent 55%),
+    linear-gradient(180deg, #0f172a 0%, #1e293b 52%, #090d16 100%);
+}
+
+.overlay-preview-frame-wrap.bg-black {
+  background: #000000;
+}
+
+.overlay-preview-frame-wrap.bg-checker {
+  background-color: #18181b;
+  background-image:
+    linear-gradient(45deg, #27272a 25%, transparent 25%),
+    linear-gradient(-45deg, #27272a 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #27272a 75%),
+    linear-gradient(-45deg, transparent 75%, #27272a 75%);
+  background-size: 24px 24px;
+  background-position: 0 0, 0 12px, 12px -12px, -12px 0;
+}
+
+.overlay-preview-iframe {
+  border: none;
+  display: block;
+  background: transparent;
+  pointer-events: none;
+}
+
+.overlay-preview-hint {
+  padding: 8px 14px;
+  text-align: center;
+  font-size: 0.78rem;
+  color: #cbd5e1;
+  background: rgba(15, 23, 42, 0.85);
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  flex-shrink: 0;
+}
+
+@media (max-width: 640px) {
+  .overlay-preview-toolbar {
+    padding: 8px 10px;
+  }
+  .overlay-preview-badge {
+    display: none;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 540px) {
+  .overlay-preview-toolbar {
+    padding: 4px 10px;
+    gap: 6px;
+  }
+  .overlay-preview-title,
+  .overlay-preview-badge {
+    display: none;
+  }
+  .overlay-preview-controls {
+    width: 100%;
+    justify-content: flex-end;
+  }
+  .overlay-preview-pill {
+    padding: 3px 7px;
+    font-size: 0.72rem;
+  }
+  .overlay-preview-action-btn,
+  .overlay-preview-close-btn {
+    padding: 3px 9px;
+    font-size: 0.74rem;
+  }
+  .overlay-preview-hint {
+    display: none;
+  }
+}
+
 

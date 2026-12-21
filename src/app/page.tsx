@@ -15,6 +15,7 @@ import { DistanceTracker } from '@/components/DistanceTracker';
 import { CountdownTimer } from '@/components/CountdownTimer';
 import { AdminShell, CollapsibleSection, type AdminNavCategory, type AdminNavSection } from '@/components/AdminShell';
 import { AdminHeaderPill, AdminSubcard, ToggleSwitchRow, ScaleSliderBox, PositionDPadBox } from '@/components/AdminSectionUI';
+import { OverlayPreviewModal } from '@/components/OverlayPreviewModal';
 import { formatSecondsClock, formatAddedTimeText, getCountdownDisplaySeconds, computeDonationAddedSeconds } from '@/lib/countdown-helper';
 import type { CountdownAddEvent, CountdownColor, CountdownDesign, CountdownPosition, CountdownDonoRateMode } from '@/types/settings';
 import {
@@ -1307,8 +1308,10 @@ export default function AdminPage() {
     }
   }, [settings.twitchToken, settings.twitchBroadcasterId, syncFromTwitch]);
 
+  const [showOverlayPreview, setShowOverlayPreview] = useState(false);
+
   const openPreview = () => {
-    window.open('/overlay', '_blank');
+    setShowOverlayPreview(true);
   };
 
   const openFullMap = () => {
@@ -7243,6 +7246,10 @@ export default function AdminPage() {
         </div>
         </AdminShell>
       </main>
+      <OverlayPreviewModal
+        isOpen={showOverlayPreview}
+        onClose={() => setShowOverlayPreview(false)}
+      />
     </div>
   );
 } 

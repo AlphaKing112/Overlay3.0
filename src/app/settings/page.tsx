@@ -7,6 +7,7 @@ import { authenticatedFetch } from '@/lib/client-auth';
 import { OverlaySettings, DEFAULT_OVERLAY_SETTINGS } from '@/types/settings';
 import { API_KEYS } from '@/utils/overlay-constants';
 import { AdminShell, CollapsibleSection, type AdminNavCategory, type AdminNavSection } from '@/components/AdminShell';
+import { OverlayPreviewModal } from '@/components/OverlayPreviewModal';
 import '@/styles/admin.css';
 
 export default function SettingsConfigPage() {
@@ -23,6 +24,7 @@ export default function SettingsConfigPage() {
   const [isCheckingSeToken, setIsCheckingSeToken] = useState(false);
   const [seTokenStatus, setSeTokenStatus] = useState<{ success?: boolean; message?: string } | null>(null);
   const [isNavigatingToDashboard, setIsNavigatingToDashboard] = useState(false);
+  const [showOverlayPreview, setShowOverlayPreview] = useState(false);
   const [mapFormat, setMapFormat] = useState<'1080p' | '1080x1920' | 'fill'>('1080p');
   const [activeCategory, setActiveCategory] = useState<string>('all');
   const [sectionSearch, setSectionSearch] = useState<string>('');
@@ -523,7 +525,7 @@ export default function SettingsConfigPage() {
             >
               ⚡ Switcher
             </button>
-            <button className="btn btn-primary" onClick={() => window.open('/overlay', '_blank')} title="Preview full stream overlay (/overlay)">
+            <button type="button" className="btn btn-primary" onClick={() => setShowOverlayPreview(true)} title="Preview full stream overlay (/overlay)">
               👁️ Preview
             </button>
             <button
@@ -2148,6 +2150,10 @@ export default function SettingsConfigPage() {
         </div>
         </AdminShell>
       </main>
+      <OverlayPreviewModal
+        isOpen={showOverlayPreview}
+        onClose={() => setShowOverlayPreview(false)}
+      />
     </div>
   );
 }

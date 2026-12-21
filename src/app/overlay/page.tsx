@@ -205,6 +205,9 @@ function OverlayPage() {
   const [minimapOpacity, setMinimapOpacity] = useState(0); // Initialize hidden, fade in when active
   const [hasIncompleteLocationData, setHasIncompleteLocationData] = useState(false); // Track if we have incomplete location data (country but no code)
   const [overlayVisible, setOverlayVisible] = useState(false); // Track if overlay should be visible (fade-in delay)
+  const [isPreviewMode, setIsPreviewMode] = useState(false);
+  const [isDemoPreview, setIsDemoPreview] = useState(false);
+  const [mobileCanvasStyle, setMobileCanvasStyle] = useState<React.CSSProperties>({});
   const [currentBitrate, setCurrentBitrate] = useState<number | null>(null);
   const currentBitrateRef = useRef<number | null>(null);
   useEffect(() => {
@@ -5265,14 +5268,76 @@ function OverlayPage() {
     updateTimezone,
   ]);
 
-  // Fade-in delay: Start overlay hidden, then fade in after 2 seconds to allow everything to load
+  // Preview detection, fast fade-in, and responsive mobile portrait/landscape 16:9 canvas fit
   useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const previewFlag = params.get('preview') === '1';
+    const demoFlag = params.get('demo') === '1';
+    setIsPreviewMode(previewFlag);
+    setIsDemoPreview(demoFlag);
+
+    if (demoFlag) {
+      setLocation({
+        primary: 'Midtown Manhattan',
+        secondary: 'New York',
+        countryCode: 'US',
+      });
+      setWeather({
+        temp: 22,
+        desc: 'partly cloudy',
+        id: 802,
+        feelsLike: 23,
+        windSpeedMs: 5.5,
+      });
+      setTimezone(Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/New_York');
+      setCurrentSpeed(18);
+      setCurrentAltitude(42);
+      setCurrentBitrate(4500);
+    } else if (previewFlag) {
+      setTimezone((prev) => prev || Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/New_York');
+    }
+
+    const updateMobileCanvasFit = () => {
+      const vw = window.visualViewport?.width || window.innerWidth;
+      const vh = window.visualViewport?.height || window.innerHeight;
+      const isInIframe = window.self !== window.top;
+      const isObs = typeof (window as unknown as { obsstudio?: unknown }).obsstudio !== 'undefined';
+
+      // When opened directly on mobile (portrait OR horizontal landscape), scale the full 1920x1080 canvas cleanly
+      if (!isObs && !isInIframe && (vw <= 1024 || vh <= 560)) {
+        const fitScale = Math.min(vw / 1920, vh / 1080);
+        setMobileCanvasStyle({
+          width: '1920px',
+          height: '1080px',
+          position: 'fixed',
+          top: '50%',
+          left: '50%',
+          right: 'auto',
+          bottom: 'auto',
+          padding: '24px',
+          transform: `translate(-50%, -50%) scale(${fitScale})`,
+          transformOrigin: 'center center',
+        });
+      } else {
+        setMobileCanvasStyle({});
+      }
+    };
+
+    updateMobileCanvasFit();
+    window.addEventListener('resize', updateMobileCanvasFit);
+    window.addEventListener('orientationchange', updateMobileCanvasFit);
+    window.visualViewport?.addEventListener('resize', updateMobileCanvasFit);
+
     const fadeInTimer = setTimeout(() => {
       setOverlayVisible(true);
-    }, 2000); // 2 second delay before fade-in to allow flags, images, and data to load
+    }, previewFlag ? 120 : 2000);
 
     return () => {
       clearTimeout(fadeInTimer);
+      window.removeEventListener('resize', updateMobileCanvasFit);
+      window.removeEventListener('orientationchange', updateMobileCanvasFit);
+      window.visualViewport?.removeEventListener('resize', updateMobileCanvasFit);
     };
   }, []); // Run once on mount
 
@@ -5305,8 +5370,9 @@ function OverlayPage() {
     }
   }, []);
 
-  // Persist critical state (location, weather, timezone) to localStorage
+  // Persist critical state (location, weather, timezone) to localStorage (skip during sample preview)
   useEffect(() => {
+    if (isDemoPreview) return;
     try {
       // Only save if we have at least some data
       if (!location && !weather && !timezone) return;
@@ -5321,7 +5387,7 @@ function OverlayPage() {
     } catch (e) {
       // silent fail for quota exceeded etc
     }
-  }, [location, weather, timezone]);
+  }, [location, weather, timezone, isDemoPreview]);
 
   // Memoized display values
   // IMPORTANT: This memo re-formats location from raw data when settings change
@@ -5929,8 +5995,11 @@ function OverlayPage() {
         data-font={settings.globalFont || 'default'}
         data-theme={settings.globalTheme || 'default'}
         style={{
+          ...mobileCanvasStyle,
           opacity: (overlayVisible && !isHidingForPic) ? 1 : 0,
-          transition: (overlayVisible && !isHidingForPic) ? 'opacity 0.8s ease-in-out' : 'none',
+          transition: (overlayVisible && !isHidingForPic)
+            ? `opacity ${isPreviewMode ? '0.25s' : '0.8s'} ease-in-out`
+            : 'none',
           visibility: isHidingForPic ? 'hidden' : 'visible'
         }}
       >
