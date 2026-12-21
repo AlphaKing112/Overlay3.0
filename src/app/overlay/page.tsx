@@ -4686,22 +4686,23 @@ function OverlayPage() {
 
 
 
-  // RTIRL connection - use ref to track if listener is already set up
-  const rtirlListenerSetupRef = useRef(false);
+  // RTIRL connection - tracks registered key so runtime settings.rtirlPullKey overrides also attach after load
+  const registeredRtirlKeyRef = useRef<string>('');
+  const rtirlScriptLoadedRef = useRef<boolean>(false);
 
   useEffect(() => {
-    // Prevent multiple listener setups if component remounts
-    if (rtirlListenerSetupRef.current) {
+    const effectiveRtirlKey = (settings.rtirlPullKey || API_KEYS.RTIRL || '').trim();
+    if (!effectiveRtirlKey) {
       return;
     }
 
     const setupRTIRLListener = () => {
-      if (typeof window !== 'undefined' && window.RealtimeIRL && API_KEYS.RTIRL) {
-        // Mark as set up to prevent duplicates
-        rtirlListenerSetupRef.current = true;
+      if (registeredRtirlKeyRef.current === effectiveRtirlKey) return;
+      if (typeof window !== 'undefined' && window.RealtimeIRL) {
+        registeredRtirlKeyRef.current = effectiveRtirlKey;
 
         try {
-          window.RealtimeIRL.forPullKey(API_KEYS.RTIRL).addListener((p: unknown) => {
+          window.RealtimeIRL.forPullKey(effectiveRtirlKey).addListener((p: unknown) => {
             try {
               if (!p || typeof p !== 'object') {
                 return;
@@ -4930,14 +4931,15 @@ function OverlayPage() {
                 // Fetch weather when needed (no GPS staleness check - always fetch when conditions are met)
                 // Weather updates periodically (every 5 min) or when data is stale
                 // Check rate limits: 50 per minute (well under 60/min free tier limit)
+                const effectiveOpenWeatherKey = (settingsRef.current.openWeatherKey || API_KEYS.OPENWEATHER || '').trim();
                 const needsTimezone = !isValidTimezone(timezoneRef.current);
-                const shouldFetchWeatherNow = shouldFetchWeather && API_KEYS.OPENWEATHER &&
+                const shouldFetchWeatherNow = shouldFetchWeather && !!effectiveOpenWeatherKey &&
                   !weatherFetchInProgress.current && // Prevent concurrent weather fetches
                   checkRateLimit('openweathermap') && // Check rate limits before fetching
                   (shouldFetchWeather || needsTimezone); // Fetch if conditions met OR if we need timezone
 
                 // Log weather fetch decision for debugging (only when actually fetching)
-                if (shouldFetchWeather && API_KEYS.OPENWEATHER && shouldFetchWeatherNow) {
+                if (shouldFetchWeather && !!effectiveOpenWeatherKey && shouldFetchWeatherNow) {
                   OverlayLogger.weather('Weather fetch check', {
                     willFetch: true,
                     reason: !checkRateLimit('openweathermap') ? 'rate limited' :
@@ -4956,7 +4958,7 @@ function OverlayPage() {
                     (async () => {
                       try {
                         const weatherResult = await safeApiCall(
-                          () => fetchWeatherAndTimezoneFromOpenWeatherMap(lat!, lon!, API_KEYS.OPENWEATHER!),
+                          () => fetchWeatherAndTimezoneFromOpenWeatherMap(lat!, lon!, effectiveOpenWeatherKey),
                           'Weather fetch'
                         );
 
@@ -5032,11 +5034,12 @@ function OverlayPage() {
                         let locationIQWas404 = false;
                         let locationIQRateLimited = false;
 
-                        if (API_KEYS.LOCATIONIQ) {
+                        const effectiveLocationIqKey = (settingsRef.current.locationIqKey || API_KEYS.LOCATIONIQ || '').trim();
+                        if (effectiveLocationIqKey) {
                           // Check rate limits: 1 per second + 5,000 per day
                           if (checkRateLimit('locationiq')) {
                             const locationResult = await safeApiCall(
-                              () => fetchLocationFromLocationIQ(lat!, lon!, API_KEYS.LOCATIONIQ!),
+                              () => fetchLocationFromLocationIQ(lat!, lon!, effectiveLocationIqKey),
                               'LocationIQ fetch'
                             );
                             if (locationResult && typeof locationResult === 'object' && 'location' in locationResult) {
@@ -5185,12 +5188,14 @@ function OverlayPage() {
     // Check if RTIRL is already loaded
     if (typeof window !== 'undefined' && window.RealtimeIRL) {
       setupRTIRLListener();
-    } else {
+    } else if (!rtirlScriptLoadedRef.current) {
+      rtirlScriptLoadedRef.current = true;
       // Load RTIRL script if not already loaded
       const script = document.createElement('script');
       script.src = 'https://cdn.jsdelivr.net/npm/@rtirl/api@latest/lib/index.min.js';
       script.async = true;
       script.onerror = () => {
+        rtirlScriptLoadedRef.current = false;
         OverlayLogger.error('Failed to load RTIRL script');
       };
       script.onload = () => {
@@ -5199,17 +5204,65 @@ function OverlayPage() {
       document.body.appendChild(script);
     }
 
-    // RTIRL script cleanup handled automatically
-    // Note: Functions (checkRateLimit, safeApiCall) are not in deps because:
-    // 1. They're used inside the listener callback, not during setup
-    // 2. The listener is set up once and doesn't need to be recreated when functions change
-    // 3. If functions need to access latest values, they should use refs (which they already do)
     return () => {
-      // Reset flag on unmount so listener can be set up again if component remounts
-      rtirlListenerSetupRef.current = false;
+      registeredRtirlKeyRef.current = '';
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []); // Empty deps - RTIRL listener should only be set up once on mount
+  }, [settings.rtirlPullKey]);
+
+  // Immediate weather fetch fallback when Show Weather is enabled (uses live GPS, last coords, or saved start coords)
+  useEffect(() => {
+    if (!settings.showWeather) return;
+    const effectiveOpenWeatherKey = (settings.openWeatherKey || API_KEYS.OPENWEATHER || '').trim();
+    if (!effectiveOpenWeatherKey) return;
+
+    const now = Date.now();
+    const isWeatherFresh = weather && lastSuccessfulWeatherFetch.current > 0 && (now - lastSuccessfulWeatherFetch.current) < TIMERS.WEATHER_UPDATE_INTERVAL;
+    if (isWeatherFresh || weatherFetchInProgress.current) return;
+
+    const coords: [number, number] | null =
+      mapCoords ||
+      lastCoords.current ||
+      (typeof settings.startLat === 'number' && typeof settings.startLon === 'number'
+        ? [settings.startLat, settings.startLon]
+        : null);
+    if (!coords) return;
+    if (!checkRateLimit('openweathermap')) return;
+
+    weatherFetchInProgress.current = true;
+    safeApiCall(
+      () => fetchWeatherAndTimezoneFromOpenWeatherMap(coords[0], coords[1], effectiveOpenWeatherKey),
+      'Weather fallback fetch'
+    )
+      .then((weatherResult) => {
+        lastWeatherTime.current = Date.now();
+        if (weatherResult && typeof weatherResult === 'object' && 'weather' in weatherResult) {
+          const result = weatherResult as {
+            weather?: { temp: number; desc: string; id?: number; feelsLike?: number };
+            timezone?: string;
+            sunriseSunset?: SunriseSunsetData;
+          };
+          if (result.weather) updateWeather(result.weather);
+          if (result.timezone) updateTimezone(result.timezone);
+          if (result.sunriseSunset) setSunriseSunset(result.sunriseSunset);
+        }
+      })
+      .catch((err) => {
+        OverlayLogger.error('Weather fallback fetch failed', err);
+      })
+      .finally(() => {
+        weatherFetchInProgress.current = false;
+      });
+  }, [
+    settings.showWeather,
+    settings.openWeatherKey,
+    settings.startLat,
+    settings.startLon,
+    mapCoords,
+    weather,
+    updateWeather,
+    updateTimezone,
+  ]);
 
   // Fade-in delay: Start overlay hidden, then fade in after 2 seconds to allow everything to load
   useEffect(() => {
@@ -5743,9 +5796,9 @@ function OverlayPage() {
       {isValidTimezone(timezone) && timeDisplay.date && (settings.showDate ?? true) && (
         <div className={`date date-line ${!isRightAligned ? 'date-left' : ''}`} style={isRightAligned ? { textAlign: 'right', width: '100%' } : { width: '100%' }}>{timeDisplay.date}</div>
       )}
-      {API_KEYS.PULSOID && (
+      {(settings.pulsoidToken || API_KEYS.PULSOID) && (
         <ErrorBoundary fallback={<div className="heart-rate-line">Heart rate unavailable</div>}>
-          <HeartRateMonitor pulsoidToken={API_KEYS.PULSOID} />
+          <HeartRateMonitor pulsoidToken={(settings.pulsoidToken || API_KEYS.PULSOID)!} />
         </ErrorBoundary>
       )}
       {settings.bitrateAnchor === 'time' && bitrateJSX}
@@ -5832,10 +5885,11 @@ function OverlayPage() {
   }, [distanceDisplayData, settings.distanceMode, settings.destinationName]);
 
   const showTimeWeatherLocation = settings.showTimeWeatherLocation !== false;
-  const showLocationWeather = showTimeWeatherLocation && settings.locationDisplay !== 'hidden' && (!!locationDisplay || !!weatherDisplay || !!altitudeDisplay || !!speedDisplay || (settings.bitrateAnchor !== 'time' && isBitrateVisible));
+  const hasVisibleWeather = Boolean(settings.showWeather && weatherDisplay);
+  const showLocationWeather = showTimeWeatherLocation && (!!locationDisplay || hasVisibleWeather || !!altitudeDisplay || !!speedDisplay || (settings.bitrateAnchor !== 'time' && isBitrateVisible));
   const isTimeVisible = (settings.showTime ?? true) && isValidTimezone(timezone) && !!timeDisplay.time;
   const isDateVisible = (settings.showDate ?? true) && isValidTimezone(timezone) && !!timeDisplay.date;
-  const showTimeDate = showTimeWeatherLocation && (isTimeVisible || isDateVisible || !!API_KEYS.PULSOID || (settings.bitrateAnchor === 'time' && !!bitrateJSX));
+  const showTimeDate = showTimeWeatherLocation && (isTimeVisible || isDateVisible || Boolean(settings.pulsoidToken || API_KEYS.PULSOID) || (settings.bitrateAnchor === 'time' && !!bitrateJSX));
 
   return (
     <ErrorBoundary autoReload={false}>
