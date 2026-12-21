@@ -1970,305 +1970,321 @@ export default function AdminPage() {
             icon="📍"
             hidden={!isSectionVisible('location')}
             headerRight={
-              <button
-                type="button"
-                className="btn"
-                style={{
-                  fontSize: '0.78rem',
-                  padding: '0.25rem 0.75rem',
-                  minHeight: 'auto',
-                  background: (settings.showTime ?? true) ? 'rgba(239, 68, 68, 0.15)' : 'rgba(34, 197, 94, 0.15)',
-                  border: `1px solid ${(settings.showTime ?? true) ? 'rgba(239, 68, 68, 0.4)' : 'rgba(34, 197, 94, 0.4)'}`,
-                  color: (settings.showTime ?? true) ? '#f87171' : '#4ade80',
-                  cursor: 'pointer',
-                  fontWeight: 600,
-                  borderRadius: '5px'
-                }}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handleSettingsChange({ showTime: !(settings.showTime ?? true) });
-                }}
-                title={(settings.showTime ?? true) ? 'Click to disable time from overlay' : 'Click to enable time on overlay'}
-              >
-                {(settings.showTime ?? true) ? '🕒 Time: ON (Click to Disable)' : '🕒 Time: OFF (Click to Enable)'}
-              </button>
+              (() => {
+                const masterOn = settings.showTimeWeatherLocation ?? true;
+                if (!masterOn) {
+                  return <span className="ltw-header-pill">Overlay Off</span>;
+                }
+                const activeParts: string[] = [];
+                if (settings.locationDisplay !== 'hidden') activeParts.push('Location');
+                if (settings.showTime ?? true) activeParts.push('Time');
+                if (settings.showDate ?? true) activeParts.push('Date');
+                if (settings.showWeather ?? false) activeParts.push('Weather');
+                return (
+                  <span className={`ltw-header-pill ${activeParts.length > 0 ? 'active' : ''}`}>
+                    {activeParts.length > 0 ? activeParts.join(' · ') : 'Nothing shown'}
+                  </span>
+                );
+              })()
             }
             isCollapsed={isSectionCollapsed('location')}
             onToggle={() => toggleSection('location')}
           >
-            <div className="setting-group">
-              <label className="group-label">Location Mode</label>
-              <RadioGroup
-                value={settings.locationDisplay}
-                onChange={(value) => handleSettingsChange({ locationDisplay: value as LocationDisplayMode })}
-                options={[
-                  {
-                    value: 'neighbourhood',
-                    label: 'Neighbourhood',
-                    icon: '🏘️'
-                  },
-                  {
-                    value: 'city',
-                    label: 'City',
-                    icon: '🏙️'
-                  },
-                  {
-                    value: 'state',
-                    label: 'State',
-                    icon: '🗺️'
-                  },
-                  {
-                    value: 'country',
-                    label: 'Country',
-                    icon: '🌍'
-                  },
-                  {
-                    value: 'custom',
-                    label: 'Custom',
-                    icon: '✏️'
-                  },
-                  {
-                    value: 'hidden',
-                    label: 'Hidden',
-                    icon: '🚫'
-                  }
-                ]}
-              />
-
-              {/* Custom location input */}
-              {settings.locationDisplay === 'custom' && (
-                <div className="custom-location-input" style={{ marginTop: '12px' }}>
-                  <label className="input-label">Custom Location Text</label>
-                  <input
-                    type="text"
-                    value={customLocationInput}
-                    onChange={(e) => handleCustomLocationChange(e.target.value)}
-                    placeholder="Enter custom location (e.g., 'Tokyo, Japan' or 'Las Vegas Strip')"
-                    className="text-input"
-                    maxLength={50}
-                  />
-
-                  {/* Country name toggle for custom location */}
-                  <div className="checkbox-group" style={{ marginTop: '12px' }}>
-                    <label className="checkbox-label">
-                      <input
-                        type="checkbox"
-                        checked={settings.showCountryName}
-                        onChange={(e) => handleSettingsChange({ showCountryName: e.target.checked })}
-                        className="checkbox-input"
-                      />
-                      <span className="checkbox-text">🏴 Show Country Name & Flag</span>
-                    </label>
+            <div className="ltw-stack">
+              {/* Master Bar Visibility */}
+              <div className={`ltw-subcard ${(settings.showTimeWeatherLocation ?? true) ? 'master-on' : ''}`}>
+                <div className="settings-toggle-row" style={{ background: 'transparent', border: 'none', padding: 0 }}>
+                  <div className="ltw-row-info">
+                    <div className="ltw-row-title">🕐 Show Time, Weather &amp; Location Bar</div>
+                    <div className="ltw-row-desc">
+                      Master switch for the entire top-left info overlay block (including its background card).
+                    </div>
                   </div>
-                </div>
-              )}
-            </div>
-
-            {/* Master Time/Weather/Location toggle */}
-            <div className="setting-group" style={{ marginTop: '20px', paddingTop: '20px', borderTop: '1px solid var(--border-color)' }}>
-              <div className="toggle-wrapper" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                <div>
-                  <label className="group-label" style={{ margin: 0 }}>🕐 Time, Weather &amp; Location Overlay</label>
-                  <div className="setting-description" style={{ fontSize: '0.8em', color: 'var(--text-secondary)', marginTop: '4px' }}>
-                    Show or hide the entire time, weather and location block (including its background).
-                  </div>
-                </div>
-                <label className="toggle-switch">
-                  <input
-                    type="checkbox"
-                    checked={settings.showTimeWeatherLocation ?? true}
-                    onChange={(e) => handleSettingsChange({ showTimeWeatherLocation: e.target.checked })}
-                  />
-                  <span className="slider"></span>
-                </label>
-              </div>
-            </div>
-
-            {(settings.showTimeWeatherLocation ?? true) && (<>
-            {/* Show Time on Overlay Toggle & Button */}
-            <div className="setting-group" style={{ marginTop: '20px', paddingTop: '20px', borderTop: '1px solid var(--border-color)' }}>
-              <div className="toggle-wrapper" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px' }}>
-                <div>
-                  <label className="group-label" style={{ margin: 0 }}>🕒 Time Display on Overlay</label>
-                  <div className="setting-description" style={{ fontSize: '0.8em', color: 'var(--text-secondary)', marginTop: '4px' }}>
-                    Show or hide the real-time clock from your stream overlay.
-                  </div>
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                  <button
-                    type="button"
-                    className="btn"
-                    style={{
-                      fontSize: '0.82rem',
-                      padding: '0.4rem 0.85rem',
-                      minHeight: 'auto',
-                      background: (settings.showTime ?? true) ? 'rgba(239, 68, 68, 0.15)' : 'rgba(34, 197, 94, 0.15)',
-                      border: `1px solid ${(settings.showTime ?? true) ? 'rgba(239, 68, 68, 0.4)' : 'rgba(34, 197, 94, 0.4)'}`,
-                      color: (settings.showTime ?? true) ? '#f87171' : '#4ade80',
-                      cursor: 'pointer',
-                      fontWeight: 600,
-                      borderRadius: '6px',
-                      transition: 'all 0.2s ease'
-                    }}
-                    onClick={() => handleSettingsChange({ showTime: !(settings.showTime ?? true) })}
-                    title={(settings.showTime ?? true) ? 'Click to disable time from overlay' : 'Click to enable time on overlay'}
-                  >
-                    {(settings.showTime ?? true) ? '🚫 Disable Time' : '✅ Enable Time'}
-                  </button>
                   <label className="toggle-switch">
                     <input
                       type="checkbox"
-                      checked={settings.showTime ?? true}
-                      onChange={(e) => handleSettingsChange({ showTime: e.target.checked })}
+                      checked={settings.showTimeWeatherLocation ?? true}
+                      onChange={(e) => handleSettingsChange({ showTimeWeatherLocation: e.target.checked })}
                     />
                     <span className="slider"></span>
                   </label>
                 </div>
               </div>
-            </div>
 
-            <div className="setting-group" style={{ marginTop: '20px', paddingTop: '20px', borderTop: '1px solid var(--border-color)' }}>
-              <label className="group-label">Weather Display</label>
-              <div className="checkbox-group" style={{ marginBottom: '12px' }}>
-                <label className="checkbox-label">
-                  <input
-                    type="checkbox"
-                    checked={settings.showWeather ?? false}
-                    onChange={(e) => handleSettingsChange({ showWeather: e.target.checked })}
-                    className="checkbox-input"
-                  />
-                  <span className="checkbox-text">⛅ Show Temp/Weather</span>
-                </label>
-              </div>
-
-              {settings.showWeather && (
+              {(settings.showTimeWeatherLocation ?? true) && (
                 <>
-                  <label className="group-label">Condition Icon &amp; Text</label>
-                  <RadioGroup
-                    value={settings.weatherConditionDisplay || 'auto'}
-                    onChange={(value) => handleSettingsChange({ weatherConditionDisplay: value as DisplayMode })}
-                    options={[
-                      { value: 'always', label: 'Always Show', icon: '👁️' },
-                      { value: 'auto', label: 'Auto', icon: '🌧️', description: 'Shows icon/text for rain, storms, snow, etc.' },
-                      { value: 'hidden', label: 'Hidden', icon: '🚫' }
-                    ]}
-                  />
-                  <div className="checkbox-group" style={{ marginTop: '10px' }}>
-                    <label className="checkbox-label">
-                      <input
-                        type="checkbox"
-                        checked={(settings.temperatureUnit ?? 'both') === 'F'}
-                        onChange={(e) => handleSettingsChange({ temperatureUnit: e.target.checked ? 'F' : 'both' })}
-                        className="checkbox-input"
-                      />
-                      <span className="checkbox-text">🌡️ Show °F Only (hide °C)</span>
-                    </label>
+                  {/* 1. Location Card */}
+                  <div className="ltw-subcard">
+                    <div className="ltw-subcard-header">
+                      <h4 className="ltw-subcard-title">📍 Location</h4>
+                      <span className="ltw-subcard-badge">{settings.locationDisplay || 'city'}</span>
+                    </div>
+
+                    <RadioGroup
+                      value={settings.locationDisplay}
+                      onChange={(value) => handleSettingsChange({ locationDisplay: value as LocationDisplayMode })}
+                      options={[
+                        { value: 'neighbourhood', label: 'Neighbourhood', icon: '🏘️' },
+                        { value: 'city', label: 'City', icon: '🏙️' },
+                        { value: 'state', label: 'State', icon: '🗺️' },
+                        { value: 'country', label: 'Country', icon: '🌍' },
+                        { value: 'custom', label: 'Custom', icon: '✏️' },
+                        { value: 'hidden', label: 'Hidden', icon: '🚫' }
+                      ]}
+                    />
+
+                    {settings.locationDisplay === 'hidden' && (
+                      <div className="ltw-tip">
+                        Location text is hidden — Time, Date, and Weather can still display independently below.
+                      </div>
+                    )}
+
+                    {settings.locationDisplay === 'custom' && (
+                      <div className="ltw-indented">
+                        <div>
+                          <label className="input-label">Custom Location Text</label>
+                          <input
+                            type="text"
+                            value={customLocationInput}
+                            onChange={(e) => handleCustomLocationChange(e.target.value)}
+                            placeholder="Enter custom location (e.g., 'Tokyo, Japan' or 'Las Vegas Strip')"
+                            className="text-input"
+                            maxLength={50}
+                          />
+                        </div>
+                        <div className="settings-toggle-row">
+                          <div className="ltw-row-info">
+                            <div className="ltw-row-title">🏴 Show Country Name &amp; Flag</div>
+                            <div className="ltw-row-desc">Append your detected country name and flag after custom text.</div>
+                          </div>
+                          <label className="toggle-switch">
+                            <input
+                              type="checkbox"
+                              checked={settings.showCountryName}
+                              onChange={(e) => handleSettingsChange({ showCountryName: e.target.checked })}
+                            />
+                            <span className="slider"></span>
+                          </label>
+                        </div>
+                      </div>
+                    )}
                   </div>
-                  <div className="checkbox-group" style={{ marginTop: '10px' }}>
-                    <label className="checkbox-label">
+
+                  {/* 2. Time & Date Card */}
+                  <div className="ltw-subcard">
+                    <div className="ltw-subcard-header">
+                      <h4 className="ltw-subcard-title">🕒 Time &amp; Date</h4>
+                    </div>
+
+                    <div className="ltw-toggle-stack">
+                      <div className="settings-toggle-row">
+                        <div className="ltw-row-info">
+                          <div className="ltw-row-title">🕒 Show Clock (Time)</div>
+                          <div className="ltw-row-desc">Display the live local clock for your current location.</div>
+                        </div>
+                        <label className="toggle-switch">
+                          <input
+                            type="checkbox"
+                            checked={settings.showTime ?? true}
+                            onChange={(e) => handleSettingsChange({ showTime: e.target.checked })}
+                          />
+                          <span className="slider"></span>
+                        </label>
+                      </div>
+
+                      <div className="settings-toggle-row">
+                        <div className="ltw-row-info">
+                          <div className="ltw-row-title">📅 Show Date</div>
+                          <div className="ltw-row-desc">Display the current date alongside the clock.</div>
+                        </div>
+                        <label className="toggle-switch">
+                          <input
+                            type="checkbox"
+                            checked={settings.showDate ?? true}
+                            onChange={(e) => handleSettingsChange({ showDate: e.target.checked })}
+                          />
+                          <span className="slider"></span>
+                        </label>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* 3. Weather Card */}
+                  <div className="ltw-subcard">
+                    <div className="ltw-subcard-header">
+                      <h4 className="ltw-subcard-title">⛅ Weather</h4>
+                      <span className="ltw-subcard-badge">{(settings.showWeather ?? false) ? 'Enabled' : 'Off'}</span>
+                    </div>
+
+                    <div className="settings-toggle-row">
+                      <div className="ltw-row-info">
+                        <div className="ltw-row-title">⛅ Show Temperature &amp; Weather</div>
+                        <div className="ltw-row-desc">
+                          Display live temperature and conditions (works even when Location is Hidden).
+                        </div>
+                      </div>
+                      <label className="toggle-switch">
+                        <input
+                          type="checkbox"
+                          checked={settings.showWeather ?? false}
+                          onChange={(e) => handleSettingsChange({ showWeather: e.target.checked })}
+                        />
+                        <span className="slider"></span>
+                      </label>
+                    </div>
+
+                    {settings.showWeather && (
+                      <div className="ltw-indented">
+                        <div>
+                          <label className="group-label" style={{ marginBottom: '6px' }}>Condition Icon &amp; Text</label>
+                          <RadioGroup
+                            value={settings.weatherConditionDisplay || 'auto'}
+                            onChange={(value) => handleSettingsChange({ weatherConditionDisplay: value as DisplayMode })}
+                            options={[
+                              { value: 'always', label: 'Always Show', icon: '👁️' },
+                              { value: 'auto', label: 'Auto', icon: '🌧️', description: 'Rain, storms, snow, etc.' },
+                              { value: 'hidden', label: 'Hidden', icon: '🚫' }
+                            ]}
+                          />
+                        </div>
+
+                        <div className="ltw-toggle-stack">
+                          <div className="settings-toggle-row">
+                            <div className="ltw-row-info">
+                              <div className="ltw-row-title">🌡️ Show °F Only</div>
+                              <div className="ltw-row-desc">Hide °C and show Fahrenheit only (turn off to display both).</div>
+                            </div>
+                            <label className="toggle-switch">
+                              <input
+                                type="checkbox"
+                                checked={(settings.temperatureUnit ?? 'both') === 'F'}
+                                onChange={(e) => handleSettingsChange({ temperatureUnit: e.target.checked ? 'F' : 'both' })}
+                              />
+                              <span className="slider"></span>
+                            </label>
+                          </div>
+
+                          <div className="settings-toggle-row">
+                            <div className="ltw-row-info">
+                              <div className="ltw-row-title">⚠️ Show Weather Warnings</div>
+                              <div className="ltw-row-desc">Highlight severe weather alerts active for your area.</div>
+                            </div>
+                            <label className="toggle-switch">
+                              <input
+                                type="checkbox"
+                                checked={settings.showWeatherWarnings ?? true}
+                                onChange={(e) => handleSettingsChange({ showWeatherWarnings: e.target.checked })}
+                              />
+                              <span className="slider"></span>
+                            </label>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* 4. Layout & Appearance Card */}
+                  <div className="ltw-subcard">
+                    <div className="ltw-subcard-header">
+                      <h4 className="ltw-subcard-title">📐 Layout &amp; Appearance</h4>
+                    </div>
+
+                    <div className="ltw-toggle-stack">
+                      <div className="settings-toggle-row">
+                        <div className="ltw-row-info">
+                          <div className="ltw-row-title">🧩 Combine into Single Box</div>
+                          <div className="ltw-row-desc">Merge Time/Date into the Location/Weather pill instead of two separate boxes.</div>
+                        </div>
+                        <label className="toggle-switch">
+                          <input
+                            type="checkbox"
+                            checked={settings.combineDateTimeWithLocation ?? false}
+                            onChange={(e) => handleSettingsChange({ combineDateTimeWithLocation: e.target.checked })}
+                          />
+                          <span className="slider"></span>
+                        </label>
+                      </div>
+
+                      <div
+                        className="settings-toggle-row"
+                        style={{ opacity: (settings.combineDateTimeWithLocation ?? false) ? 0.55 : 1 }}
+                      >
+                        <div className="ltw-row-info">
+                          <div className="ltw-row-title">🔄 Swap Left &amp; Right Boxes</div>
+                          <div className="ltw-row-desc">
+                            {(settings.combineDateTimeWithLocation ?? false)
+                              ? 'Turn off "Combine into Single Box" above to position boxes left/right.'
+                              : 'When on, Location/Weather sits on the Left and Time/Date sits on the Right.'}
+                          </div>
+                        </div>
+                        <label className="toggle-switch">
+                          <input
+                            type="checkbox"
+                            checked={settings.swapLocationTimePositions ?? false}
+                            disabled={settings.combineDateTimeWithLocation ?? false}
+                            onChange={(e) => handleSettingsChange({ swapLocationTimePositions: e.target.checked })}
+                          />
+                          <span className="slider"></span>
+                        </label>
+                      </div>
+
+                      <div className="settings-toggle-row">
+                        <div className="ltw-row-info">
+                          <div className="ltw-row-title">🎨 Show Background Box</div>
+                          <div className="ltw-row-desc">Show a dark frosted background behind location, time, and weather text.</div>
+                        </div>
+                        <label className="toggle-switch">
+                          <input
+                            type="checkbox"
+                            checked={settings.showBackground ?? true}
+                            onChange={(e) => handleSettingsChange({ showBackground: e.target.checked })}
+                          />
+                          <span className="slider"></span>
+                        </label>
+                      </div>
+                    </div>
+
+                    <div className="ltw-scale-box">
+                      <div className="ltw-scale-header">
+                        <div>
+                          <div className="ltw-row-title">🔍 Overlay Size Scale</div>
+                          <div className="ltw-row-desc">Resize the Location, Time &amp; Weather block on your stream.</div>
+                        </div>
+                        <div className="ltw-scale-actions">
+                          {Math.round((settings.timeWeatherLocationScale || 1.0) * 100) !== 100 && (
+                            <button
+                              type="button"
+                              className="ltw-scale-reset"
+                              onClick={() => handleSettingsChange({ timeWeatherLocationScale: 1.0 })}
+                            >
+                              Reset 100%
+                            </button>
+                          )}
+                          <span className="ltw-scale-value">
+                            {Math.round((settings.timeWeatherLocationScale || 1.0) * 100)}%
+                          </span>
+                        </div>
+                      </div>
                       <input
-                        type="checkbox"
-                        checked={settings.showWeatherWarnings ?? true}
-                        onChange={(e) => handleSettingsChange({ showWeatherWarnings: e.target.checked })}
-                        className="checkbox-input"
+                        type="range"
+                        min="0.3"
+                        max="3.0"
+                        step="0.1"
+                        value={settings.timeWeatherLocationScale || 1.0}
+                        onChange={(e) => handleSettingsChange({ timeWeatherLocationScale: parseFloat(e.target.value) })}
+                        className="range-input"
+                        style={{ width: '100%' }}
                       />
-                      <span className="checkbox-text">⚠️ Show Weather Warnings</span>
-                    </label>
+                      <div className="ltw-scale-labels">
+                        <span>30% (Tiny)</span>
+                        <span>100% (Normal)</span>
+                        <span>300% (Huge)</span>
+                      </div>
+                    </div>
                   </div>
                 </>
               )}
-              <div className="checkbox-group" style={{ marginTop: '10px' }}>
-                <label className="checkbox-label">
-                  <input
-                    type="checkbox"
-                    checked={settings.showTime ?? true}
-                    onChange={(e) => handleSettingsChange({ showTime: e.target.checked })}
-                    className="checkbox-input"
-                  />
-                  <span className="checkbox-text">🕒 Show Time on Overlay</span>
-                </label>
-              </div>
-              <div className="checkbox-group" style={{ marginTop: '10px' }}>
-                <label className="checkbox-label">
-                  <input
-                    type="checkbox"
-                    checked={settings.showDate ?? true}
-                    onChange={(e) => handleSettingsChange({ showDate: e.target.checked })}
-                    className="checkbox-input"
-                  />
-                  <span className="checkbox-text">📅 Show Date on Overlay</span>
-                </label>
-              </div>
             </div>
-
-            <div className="setting-group" style={{ marginTop: '20px', paddingTop: '20px', borderTop: '1px solid var(--border-color)' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                <label className="group-label" style={{ marginBottom: 0 }}>Time, Weather &amp; Location Overlay Scale</label>
-                <span style={{ fontSize: '0.9em', fontWeight: 'bold', color: 'var(--accent-color)' }}>
-                  {Math.round((settings.timeWeatherLocationScale || 1.0) * 100)}%
-                </span>
-              </div>
-              <input
-                type="range"
-                min="0.3"
-                max="3.0"
-                step="0.1"
-                value={settings.timeWeatherLocationScale || 1.0}
-                onChange={(e) => handleSettingsChange({ timeWeatherLocationScale: parseFloat(e.target.value) })}
-                className="range-input"
-                style={{ width: '100%' }}
-              />
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8em', opacity: 0.6, marginTop: '4px' }}>
-                <span>30% (Tiny)</span>
-                <span>100% (Normal)</span>
-                <span>300% (Huge)</span>
-              </div>
-            </div>
-
-            <div className="setting-group" style={{ marginTop: '20px', paddingTop: '20px', borderTop: '1px solid var(--border-color)' }}>
-              <label className="group-label">Layout Options</label>
-              <div className="checkbox-group">
-                <label className="checkbox-label">
-                  <input
-                    type="checkbox"
-                    checked={settings.swapLocationTimePositions ?? false}
-                    onChange={(e) => handleSettingsChange({ swapLocationTimePositions: e.target.checked })}
-                    className="checkbox-input"
-                  />
-                  <span className="checkbox-text">🔄 Swap Time (Left) &amp; Location (Right)</span>
-                </label>
-              </div>
-
-              <div className="checkbox-group">
-                <label className="checkbox-label">
-                  <input
-                    type="checkbox"
-                    checked={settings.combineDateTimeWithLocation ?? false}
-                    onChange={(e) => handleSettingsChange({ combineDateTimeWithLocation: e.target.checked })}
-                    className="checkbox-input"
-                  />
-                  <span className="checkbox-text">🧩 Combine Time/Date into Location/Weather Box</span>
-                </label>
-              </div>
-
-              {/* Background Toggle */}
-              <div className="checkbox-group">
-                <label className="checkbox-label">
-                  <input
-                    type="checkbox"
-                    checked={settings.showBackground ?? true}
-                    onChange={(e) => handleSettingsChange({ showBackground: e.target.checked })}
-                    className="checkbox-input"
-                  />
-                  <span className="checkbox-text">Show Background Box</span>
-                </label>
-              </div>
-
-              <p className="setting-description" style={{ marginTop: '8px', fontSize: '0.9em', opacity: 0.8 }}>
-                When enabled, Location/Weather will appear on the Left, and Time/Date will appear on the Right.
-              </p>
-            </div>
-            </>)}
           </CollapsibleSection>
 
           {/* Map Section */}

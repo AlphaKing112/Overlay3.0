@@ -1000,8 +1000,8 @@ body {
 }
 
 .radio-group.segmented .radio-option {
-  flex: 1 1 130px;
-  min-width: 120px;
+  flex: 1 1 148px;
+  min-width: 142px;
   max-width: 100%;
   display: flex;
   align-items: center;
@@ -1383,11 +1383,11 @@ select.text-input option,
   
   .radio-group.segmented .radio-option {
     min-height: auto;
-    padding: 0.5rem 0.6rem;
+    padding: 0.5rem 0.65rem;
     font-size: 0.8rem;
-    min-width: 110px;
+    min-width: 136px;
     max-width: 100%;
-    flex: 1 1 110px;
+    flex: 1 1 136px;
     box-sizing: border-box;
   }
   
@@ -2914,6 +2914,184 @@ html, body {
   .section-header.clickable-header {
     flex-wrap: wrap !important;
     gap: 10px !important;
+  }
+}
+
+/* Location, Time & Weather sub-card layout */
+.ltw-header-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.05);
+  color: rgba(255, 255, 255, 0.78);
+  white-space: nowrap;
+}
+
+.ltw-header-pill.active {
+  background: rgba(34, 197, 94, 0.14);
+  border-color: rgba(34, 197, 94, 0.35);
+  color: #86efac;
+}
+
+.ltw-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.ltw-subcard {
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 12px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ltw-subcard.master-on {
+  background: rgba(59, 130, 246, 0.07);
+  border-color: rgba(59, 130, 246, 0.25);
+}
+
+.ltw-subcard-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ltw-subcard-title {
+  margin: 0;
+  font-size: 0.94rem;
+  font-weight: 700;
+  color: var(--text-primary, #f8fafc);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ltw-subcard-badge {
+  font-size: 0.74rem;
+  font-weight: 600;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: var(--text-secondary, #94a3b8);
+  text-transform: capitalize;
+}
+
+.ltw-toggle-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ltw-row-info {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.ltw-row-title {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--text-primary, #f8fafc);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.ltw-row-desc {
+  font-size: 0.78rem;
+  color: var(--text-secondary, #94a3b8);
+  margin-top: 2px;
+  line-height: 1.35;
+}
+
+.ltw-indented {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.ltw-tip {
+  font-size: 0.78rem;
+  color: var(--text-secondary, #94a3b8);
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 8px;
+  padding: 8px 10px;
+  line-height: 1.4;
+}
+
+.ltw-scale-box {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 8px;
+  padding: 12px 14px;
+}
+
+.ltw-scale-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+}
+
+.ltw-scale-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ltw-scale-value {
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--accent-color, #60a5fa);
+  min-width: 44px;
+  text-align: right;
+}
+
+.ltw-scale-reset {
+  padding: 2px 8px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-primary, #f8fafc);
+  cursor: pointer;
+}
+
+.ltw-scale-reset:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.ltw-scale-labels {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.76rem;
+  color: var(--text-secondary, #94a3b8);
+  margin-top: 6px;
+}
+
+@media (max-width: 640px) {
+  .ltw-subcard {
+    padding: 12px;
+  }
+  .settings-toggle-row {
+    padding: 10px 12px;
   }
 }
 
