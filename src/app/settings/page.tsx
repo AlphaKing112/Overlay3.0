@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { authenticatedFetch } from '@/lib/client-auth';
 import { OverlaySettings, DEFAULT_OVERLAY_SETTINGS } from '@/types/settings';
 import { API_KEYS } from '@/utils/overlay-constants';
+import { AdminShell, CollapsibleSection, type AdminNavCategory, type AdminNavSection } from '@/components/AdminShell';
 import '@/styles/admin.css';
 
 export default function SettingsConfigPage() {
@@ -23,6 +24,104 @@ export default function SettingsConfigPage() {
   const [seTokenStatus, setSeTokenStatus] = useState<{ success?: boolean; message?: string } | null>(null);
   const [isNavigatingToDashboard, setIsNavigatingToDashboard] = useState(false);
   const [mapFormat, setMapFormat] = useState<'1080p' | '1080x1920' | 'fill'>('1080p');
+  const [activeCategory, setActiveCategory] = useState<string>('all');
+  const [sectionSearch, setSectionSearch] = useState<string>('');
+  const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const saved = localStorage.getItem('settings_collapsed_sections');
+        if (saved) return JSON.parse(saved);
+      } catch {}
+    }
+    return {};
+  });
+
+  const toggleSection = (sectionId: string) => {
+    setCollapsedSections((prev) => {
+      const next = { ...prev, [sectionId]: !prev[sectionId] };
+      try {
+        localStorage.setItem('settings_collapsed_sections', JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  };
+  const isSectionCollapsed = (sectionId: string) => !!collapsedSections[sectionId];
+  const expandAllSections = () => {
+    setCollapsedSections({});
+    try { localStorage.setItem('settings_collapsed_sections', JSON.stringify({})); } catch {}
+  };
+  const collapseAllSections = () => {
+    const all: Record<string, boolean> = {
+      timings: true,
+      polling: true,
+      gps: true,
+      rotators: true,
+      apikeys: true,
+      pic: true,
+      clip: true,
+    };
+    setCollapsedSections(all);
+    try { localStorage.setItem('settings_collapsed_sections', JSON.stringify(all)); } catch {}
+  };
+
+  const settingsCategories: AdminNavCategory[] = [
+    { id: 'all', label: 'All Settings', icon: '✨' },
+    { id: 'timings', label: 'Timings & Rates', icon: '⏱️' },
+    { id: 'gps', label: 'GPS & Map', icon: '🗺️' },
+    { id: 'keys', label: 'API Keys', icon: '🔑' },
+    { id: 'commands', label: '!pic & !clip', icon: '🎬' },
+  ];
+
+  const configuredKeysCount = [
+    settings.rtirlPullKey,
+    settings.locationIqKey,
+    settings.openWeatherKey,
+    settings.pulsoidToken,
+    settings.belaboxPublisherKey,
+    settings.streamElementsToken,
+  ].filter((k) => Boolean(k && k.trim())).length;
+
+  const settingsSections: AdminNavSection[] = [
+    { id: 'timings', title: 'Auto-Save & Debounce', icon: '💾', category: 'timings', keywords: 'debounce polling sse fallback save delay' },
+    { id: 'polling', title: 'API Polling & Rates', icon: '⏱️', category: 'timings', keywords: 'twitch weather bitrate sync interval' },
+    { id: 'gps', title: 'GPS, Map & Speed', icon: '🗺️', category: 'gps', keywords: 'minimap zoom scale resolution hud full map' },
+    { id: 'rotators', title: 'Rotators & Alerts', icon: '🎨', category: 'timings', keywords: 'social loop shoutout duration fade time clock' },
+    { id: 'apikeys', title: 'API Keys & Tokens', icon: '🔑', category: 'keys', badgeText: `${configuredKeysCount}/6`, keywords: 'rtirl locationiq openweathermap pulsoid belabox streamelements twitch' },
+    { id: 'pic', title: 'Snapshot (!pic)', icon: '📸', category: 'commands', isActive: settings.picCommandEnabled ?? true, keywords: 'discord webhook snapshot picture points cooldown' },
+    { id: 'clip', title: 'Stream Clipping (!clip)', icon: '🎬', category: 'commands', isActive: settings.clipCommandEnabled ?? true, keywords: 'discord replay buffer twitch clip points duration' },
+  ];
+
+  const isSectionVisible = (sectionId: string): boolean => {
+    const meta = settingsSections.find((s) => s.id === sectionId);
+    if (!meta) return true;
+    if (activeCategory !== 'all' && meta.category !== activeCategory) return false;
+    const q = sectionSearch.trim().toLowerCase();
+    if (q) {
+      const hay = `${meta.title} ${meta.keywords || ''} ${meta.id}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  };
+
+  const visibleSectionsCount = settingsSections.filter((s) => isSectionVisible(s.id)).length;
+
+  const jumpToSection = (sectionId: string) => {
+    const meta = settingsSections.find((s) => s.id === sectionId);
+    if (meta && activeCategory !== 'all' && meta.category !== activeCategory) {
+      setActiveCategory('all');
+    }
+    if (sectionSearch) setSectionSearch('');
+    setCollapsedSections((prev) => {
+      if (!prev[sectionId]) return prev;
+      const next = { ...prev, [sectionId]: false };
+      try { localStorage.setItem('settings_collapsed_sections', JSON.stringify(next)); } catch {}
+      return next;
+    });
+    setTimeout(() => {
+      const el = document.getElementById(`section-${sectionId}`);
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 60);
+  };
 
   const handleGoToDashboard = (e: React.MouseEvent) => {
     e.preventDefault();
@@ -367,7 +466,7 @@ export default function SettingsConfigPage() {
         <div className="header-content">
           <div className="header-title">
             <span className="title-icon">⚙️</span>
-            <h1>Config & Intervals Settings</h1>
+            <h1>Overlay Settings</h1>
             <div className={`sync-status ${syncStatus}`} title={`Database: ${syncStatus}`}>
               {syncStatus === 'connected' && '🟢 Auto-saved'}
               {syncStatus === 'syncing' && '🟡 Saving...'}
@@ -422,7 +521,7 @@ export default function SettingsConfigPage() {
               title="Open Low Bitrate & Automatic Scene Switcher Dashboard (/low-bitrate)"
               style={{ background: 'rgba(245, 158, 11, 0.15)', borderColor: 'rgba(245, 158, 11, 0.35)', color: '#fbbf24', fontWeight: 'bold' }}
             >
-              ⚡ Low Bitrate
+              ⚡ Switcher
             </button>
             <button className="btn btn-primary" onClick={() => window.open('/overlay', '_blank')} title="Preview full stream overlay (/overlay)">
               👁️ Preview
@@ -434,19 +533,6 @@ export default function SettingsConfigPage() {
               style={{ background: 'rgba(56, 189, 248, 0.15)', borderColor: 'rgba(56, 189, 248, 0.35)', color: '#38bdf8', fontWeight: 'bold' }}
             >
               🗺️ Full Map
-            </button>
-            <button
-              className="btn btn-secondary"
-              onClick={() => {
-                const url = `${window.location.origin}/map`;
-                navigator.clipboard.writeText(url);
-                setToast({ type: 'saved', message: '📋 Full Map OBS link copied to clipboard!' });
-                setTimeout(() => setToast(null), 3000);
-              }}
-              title="Copy Full Map URL to clipboard for OBS"
-              style={{ background: 'rgba(34, 197, 94, 0.15)', borderColor: 'rgba(34, 197, 94, 0.35)', color: '#4ade80', fontWeight: 'bold' }}
-            >
-              📋 Copy Map Link
             </button>
             <button
               className="btn btn-secondary"
@@ -481,52 +567,91 @@ export default function SettingsConfigPage() {
 
       {/* Main Container */}
       <main className="main-content">
-        <div className="settings-container" style={{ maxWidth: '1000px', margin: '0 auto' }}>
-
-          <div style={{
-            padding: '16px 20px',
-            marginBottom: '24px',
-            background: 'rgba(59, 130, 246, 0.08)',
-            border: '1px solid rgba(59, 130, 246, 0.25)',
-            borderRadius: '12px',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            flexWrap: 'wrap',
-            gap: '12px'
-          }}>
-            <div>
-              <h3 style={{ margin: '0 0 4px 0', fontSize: '1.05em', color: '#60a5fa' }}>💡 Real-time Auto-Save</h3>
-              <p style={{ margin: 0, fontSize: '0.85em', opacity: 0.8 }}>
-                Any setting or API key you modify here is instantly auto-saved to the cloud database and synced to your active overlay without needing to edit config files or restart OBS.
-              </p>
+        <AdminShell
+          categories={settingsCategories}
+          sections={settingsSections}
+          activeCategory={activeCategory}
+          onSelectCategory={setActiveCategory}
+          searchQuery={sectionSearch}
+          onSearchChange={setSectionSearch}
+          onExpandAll={expandAllSections}
+          onCollapseAll={collapseAllSections}
+          onJumpToSection={jumpToSection}
+          visibleCount={visibleSectionsCount}
+          overviewBanner={
+            <div className="admin-overview-card">
+              <div className="admin-overview-top">
+                <div style={{ minWidth: 0, flex: '1 1 260px' }}>
+                  <h3 style={{ margin: '0 0 4px 0', fontSize: '1.05em', color: '#60a5fa' }}>
+                    💡 Real-time Auto-Save &amp; Config Backup
+                  </h3>
+                  <p style={{ margin: 0, fontSize: '0.83em', opacity: 0.78, color: '#cbd5e1' }}>
+                    Any timer, API key, or command change saves straight to the cloud database and syncs live to OBS.
+                  </p>
+                </div>
+                <div className="admin-overview-actions">
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-small"
+                    onClick={() => {
+                      const url = `${window.location.origin}/map`;
+                      navigator.clipboard.writeText(url);
+                      setToast({ type: 'saved', message: '📋 Full Map OBS link copied to clipboard!' });
+                      setTimeout(() => setToast(null), 3000);
+                    }}
+                    style={{ background: 'rgba(34, 197, 94, 0.14)', borderColor: 'rgba(34, 197, 94, 0.35)', color: '#86efac', padding: '8px 12px', minHeight: '38px' }}
+                  >
+                    📋 Copy Map Link
+                  </button>
+                  <button className="btn btn-secondary btn-small" onClick={exportSettingsJson} style={{ padding: '8px 12px', minHeight: '38px' }} title="Export current settings to JSON">
+                    📥 Export JSON
+                  </button>
+                  <button className="btn btn-secondary btn-small" onClick={() => fileInputRef.current?.click()} style={{ padding: '8px 12px', minHeight: '38px' }} title="Import settings from JSON">
+                    📤 Import JSON
+                  </button>
+                  <input
+                    type="file"
+                    ref={fileInputRef}
+                    style={{ display: 'none' }}
+                    accept=".json"
+                    onChange={handleFileUpload}
+                  />
+                  <button className="btn btn-danger btn-small" onClick={resetToDefaults} style={{ padding: '8px 12px', minHeight: '38px' }}>
+                    🔄 Reset Defaults
+                  </button>
+                </div>
+              </div>
             </div>
-            <div style={{ display: 'flex', gap: '8px' }}>
-              <button className="btn btn-secondary btn-small" onClick={exportSettingsJson} title="Export current settings to JSON">
-                📥 Export JSON
-              </button>
-              <button className="btn btn-secondary btn-small" onClick={() => fileInputRef.current?.click()} title="Import settings from JSON">
-                📤 Import JSON
-              </button>
-              <input
-                type="file"
-                ref={fileInputRef}
-                style={{ display: 'none' }}
-                accept=".json"
-                onChange={handleFileUpload}
-              />
-              <button className="btn btn-danger btn-small" onClick={resetToDefaults} style={{ background: 'rgba(239, 68, 68, 0.2)', border: '1px solid #ef4444', color: '#fca5a5' }}>
-                🔄 Reset Defaults
+          }
+          emptyState={
+            <div className="settings-section" style={{ textAlign: 'center', padding: '2.5rem 1.25rem' }}>
+              <div style={{ fontSize: '2rem', marginBottom: '8px' }}>🔍</div>
+              <div style={{ fontSize: '1.05rem', fontWeight: 600, marginBottom: '6px' }}>No matching settings sections</div>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => {
+                  setActiveCategory('all');
+                  setSectionSearch('');
+                }}
+              >
+                Show All Settings
               </button>
             </div>
-          </div>
+          }
+        >
+        <div className="settings-container">
 
           {/* Section 1: Save & Debounce Timers */}
-          <section className="settings-section">
-            <div className="section-header" style={{ marginBottom: '1.25rem', paddingBottom: '0.875rem', borderBottom: '1px solid rgba(255, 255, 255, 0.1)' }}>
-              <h2>💾 Auto-Save & Debounce Timings</h2>
-            </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '20px' }}>
+          <CollapsibleSection
+            id="timings"
+            title="Auto-Save & Debounce Timings"
+            icon="💾"
+            hidden={!isSectionVisible('timings')}
+            isCollapsed={isSectionCollapsed('timings')}
+            onToggle={() => toggleSection('timings')}
+          >
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 240px), 1fr))', gap: '20px' }}>
               
               <div className="setting-group">
                 <label className="input-label" style={{ fontWeight: 'bold' }}>
@@ -586,14 +711,18 @@ export default function SettingsConfigPage() {
               </div>
 
             </div>
-          </section>
+          </CollapsibleSection>
 
           {/* Section 2: Data & API Polling Intervals */}
-          <section className="settings-section">
-            <div className="section-header" style={{ marginBottom: '1.25rem', paddingBottom: '0.875rem', borderBottom: '1px solid rgba(255, 255, 255, 0.1)' }}>
-              <h2>⏱️ API Polling & Refresh Rates</h2>
-            </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '20px' }}>
+          <CollapsibleSection
+            id="polling"
+            title="API Polling & Refresh Rates"
+            icon="⏱️"
+            hidden={!isSectionVisible('polling')}
+            isCollapsed={isSectionCollapsed('polling')}
+            onToggle={() => toggleSection('polling')}
+          >
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 240px), 1fr))', gap: '20px' }}>
               
               <div className="setting-group">
                 <label className="input-label" style={{ fontWeight: 'bold' }}>
@@ -653,13 +782,17 @@ export default function SettingsConfigPage() {
               </div>
 
             </div>
-          </section>
+          </CollapsibleSection>
 
           {/* Section 3: GPS & Minimap Timers */}
-          <section className="settings-section">
-            <div className="section-header" style={{ marginBottom: '1.25rem', paddingBottom: '0.875rem', borderBottom: '1px solid rgba(255, 255, 255, 0.1)' }}>
-              <h2>🗺️ GPS, Minimap & Speed Timers</h2>
-            </div>
+          <CollapsibleSection
+            id="gps"
+            title="GPS, Minimap & Speed Timers"
+            icon="🗺️"
+            hidden={!isSectionVisible('gps')}
+            isCollapsed={isSectionCollapsed('gps')}
+            onToggle={() => toggleSection('gps')}
+          >
 
             {/* Dedicated Full Screen Map Webpage Box for OBS */}
             <div style={{
@@ -747,15 +880,16 @@ export default function SettingsConfigPage() {
 
               {/* OBS Quick URL input & instructions */}
               <div style={{ marginTop: '12px', background: 'rgba(0, 0, 0, 0.35)', padding: '10px 12px', borderRadius: '8px', border: '1px solid rgba(255, 255, 255, 0.08)' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <span style={{ fontSize: '0.8em', opacity: 0.7, whiteSpace: 'nowrap' }}>OBS Browser Source URL:</span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  <span style={{ fontSize: '0.8em', opacity: 0.7 }}>OBS Browser Source URL:</span>
                   <input
                     type="text"
                     readOnly
                     value={typeof window !== 'undefined' ? `${window.location.origin}/map${(settings.mapFormat || '1080p') !== 'fill' ? `?res=${settings.mapFormat || '1080p'}` : ''}` : `/map?res=${settings.mapFormat || '1080p'}`}
                     onClick={(e) => (e.target as HTMLInputElement).select()}
                     style={{
-                      flex: 1,
+                      flex: '1 1 200px',
+                      minWidth: 0,
                       background: 'rgba(255, 255, 255, 0.06)',
                       border: '1px solid rgba(255, 255, 255, 0.15)',
                       borderRadius: '6px',
@@ -1050,7 +1184,7 @@ export default function SettingsConfigPage() {
               </div>
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '20px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 240px), 1fr))', gap: '20px' }}>
               
               <div className="setting-group">
                 <label className="input-label" style={{ fontWeight: 'bold' }}>
@@ -1158,14 +1292,18 @@ export default function SettingsConfigPage() {
               </div>
 
             </div>
-          </section>
+          </CollapsibleSection>
 
           {/* Section 4: Display & Rotator Timings */}
-          <section className="settings-section">
-            <div className="section-header" style={{ marginBottom: '1.25rem', paddingBottom: '0.875rem', borderBottom: '1px solid rgba(255, 255, 255, 0.1)' }}>
-              <h2>🎨 Overlay Rotators & Alert Durations</h2>
-            </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '20px' }}>
+          <CollapsibleSection
+            id="rotators"
+            title="Overlay Rotators & Alert Durations"
+            icon="🎨"
+            hidden={!isSectionVisible('rotators')}
+            isCollapsed={isSectionCollapsed('rotators')}
+            onToggle={() => toggleSection('rotators')}
+          >
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 240px), 1fr))', gap: '20px' }}>
               
               <div className="setting-group">
                 <label className="input-label" style={{ fontWeight: 'bold' }}>
@@ -1257,7 +1395,7 @@ export default function SettingsConfigPage() {
                     Show or hide the real-time clock widget on your main stream overlay.
                   </span>
                 </div>
-                <div style={{ marginTop: '12px', display: 'flex', gap: '10px', alignItems: 'center' }}>
+                <div style={{ marginTop: '12px', display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
                   <button
                     type="button"
                     className="btn btn-secondary btn-small"
@@ -1285,30 +1423,33 @@ export default function SettingsConfigPage() {
               </div>
 
             </div>
-          </section>
+          </CollapsibleSection>
 
           {/* Section 5: API Keys & Integration Overrides */}
-          <section className="settings-section">
-            <div className="section-header" style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              flexWrap: 'wrap',
-              gap: '10px',
-              marginBottom: '1.25rem',
-              paddingBottom: '0.875rem',
-              borderBottom: '1px solid rgba(255, 255, 255, 0.1)'
-            }}>
-              <h2>🔑 API Keys & Integration Overrides (No Config File Required)</h2>
+          <CollapsibleSection
+            id="apikeys"
+            title="API Keys & Integration Overrides"
+            icon="🔑"
+            badge={
+              <span style={{ fontSize: '0.78em', padding: '2px 8px', borderRadius: '999px', background: 'rgba(168, 85, 247, 0.18)', color: '#e9d5ff', border: '1px solid rgba(168, 85, 247, 0.35)' }}>
+                {configuredKeysCount}/6 Set
+              </span>
+            }
+            headerRight={
               <button
+                type="button"
                 className="btn btn-secondary btn-small"
                 onClick={autoPopulateAllKeys}
-                style={{ background: 'rgba(168, 85, 247, 0.2)', border: '1px solid #a855f7', color: '#e9d5ff', fontWeight: 'bold' }}
+                style={{ background: 'rgba(168, 85, 247, 0.2)', border: '1px solid #a855f7', color: '#e9d5ff', fontWeight: 'bold', padding: '6px 12px', minHeight: '36px' }}
                 title="Auto-detect API keys from environment and save"
               >
-                ⚡ Auto-Detect & Fill All Keys
+                ⚡ Auto-Detect Keys
               </button>
-            </div>
+            }
+            hidden={!isSectionVisible('apikeys')}
+            isCollapsed={isSectionCollapsed('apikeys')}
+            onToggle={() => toggleSection('apikeys')}
+          >
             <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
               
               <div>
@@ -1465,31 +1606,36 @@ export default function SettingsConfigPage() {
               </div>
 
             </div>
-          </section>
+          </CollapsibleSection>
 
           {/* Stream Snapshot (!pic) & Discord Integration Section */}
-          <section className="settings-card" style={{ borderLeft: '4px solid #53FC19' }}>
-            <div className="card-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <div>
-                <h2>📸 Stream Snapshot (!pic Command) & Discord</h2>
-                <p className="card-description">
-                  Allows viewers in Twitch chat to spend StreamElements loyalty points to capture a live stream picture and automatically send it to your Discord server pic channel!
-                </p>
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <label className="toggle-switch">
-                  <input
-                    type="checkbox"
-                    checked={settings.picCommandEnabled ?? true}
-                    onChange={(e) => handleSettingsChange({ picCommandEnabled: e.target.checked })}
-                  />
-                  <span className="toggle-slider"></span>
-                </label>
-                <span style={{ fontSize: '0.85em', color: (settings.picCommandEnabled ?? true) ? '#53FC19' : '#ef4444', fontWeight: 'bold' }}>
-                  {(settings.picCommandEnabled ?? true) ? 'ENABLED' : 'DISABLED'}
-                </span>
-              </div>
-            </div>
+          <CollapsibleSection
+            id="pic"
+            title="Stream Snapshot (!pic Command) & Discord"
+            icon="📸"
+            style={{ borderLeft: '4px solid #53FC19' }}
+            badge={
+              <span style={{ fontSize: '0.78em', color: (settings.picCommandEnabled ?? true) ? '#53FC19' : '#ef4444', fontWeight: 'bold' }}>
+                {(settings.picCommandEnabled ?? true) ? 'ENABLED' : 'DISABLED'}
+              </span>
+            }
+            headerRight={
+              <label className="toggle-switch" title="Enable/Disable !pic Command">
+                <input
+                  type="checkbox"
+                  checked={settings.picCommandEnabled ?? true}
+                  onChange={(e) => handleSettingsChange({ picCommandEnabled: e.target.checked })}
+                />
+                <span className="toggle-slider"></span>
+              </label>
+            }
+            hidden={!isSectionVisible('pic')}
+            isCollapsed={isSectionCollapsed('pic')}
+            onToggle={() => toggleSection('pic')}
+          >
+            <p className="card-description" style={{ marginBottom: '14px' }}>
+              Allows viewers in Twitch chat to spend StreamElements loyalty points to capture a live stream picture and automatically send it to your Discord server pic channel!
+            </p>
 
             <div className="form-grid">
               <div>
@@ -1578,8 +1724,8 @@ export default function SettingsConfigPage() {
                 </span>
               </div>
 
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 14px', background: 'rgba(255, 255, 255, 0.04)', borderRadius: '8px', border: '1px solid rgba(255, 255, 255, 0.08)' }}>
-                <div>
+              <div className="settings-toggle-row">
+                <div style={{ flex: '1 1 200px' }}>
                   <div style={{ fontWeight: 'bold', fontSize: '0.9em' }}>✨ Show On-Screen Snapshot Toast on Overlay</div>
                   <div style={{ fontSize: '0.75em', opacity: 0.6 }}>Displays a sleek camera snapshot card on stream when !pic is used.</div>
                 </div>
@@ -1593,8 +1739,8 @@ export default function SettingsConfigPage() {
                 </label>
               </div>
 
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 14px', background: 'rgba(255, 255, 255, 0.04)', borderRadius: '8px', border: '1px solid rgba(255, 255, 255, 0.08)' }}>
-                <div>
+              <div className="settings-toggle-row">
+                <div style={{ flex: '1 1 200px' }}>
                   <div style={{ fontWeight: 'bold', fontSize: '0.9em' }}>💬 Post Snapshot Message to Twitch Chat</div>
                   <div style={{ fontSize: '0.75em', opacity: 0.6 }}>Sends the snapshot confirmation message into your Twitch chat when a viewer takes a pic.</div>
                 </div>
@@ -1609,7 +1755,7 @@ export default function SettingsConfigPage() {
               </div>
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', paddingTop: '6px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
                   <button
                     type="button"
                     onClick={handleTestPicWebhook}
@@ -1649,38 +1795,43 @@ export default function SettingsConfigPage() {
               </div>
 
             </div>
-          </section>
+          </CollapsibleSection>
 
           {/* Stream Clipping (!clip) & Discord Integration Section */}
-          <section className="settings-card" style={{ borderLeft: '4px solid #00d2ff' }}>
-            <div className="card-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <div>
-                <h2>🎬 Stream Clipping (!clip Command) & Discord</h2>
-                <p className="card-description">
-                  Allows viewers in Twitch chat to use <code>!clip</code> (or <code>!clip 45</code>, <code>!clip 30</code>) to clip the last N seconds of your stream via OBS Replay Buffer and automatically upload the video clip to your Discord clips channel!
-                </p>
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <label className="toggle-switch">
-                  <input
-                    type="checkbox"
-                    checked={settings.clipCommandEnabled ?? true}
-                    onChange={(e) => handleSettingsChange({ clipCommandEnabled: e.target.checked })}
-                  />
-                  <span className="toggle-slider"></span>
-                </label>
-                <span style={{ fontSize: '0.85em', color: (settings.clipCommandEnabled ?? true) ? '#00d2ff' : '#ef4444', fontWeight: 'bold' }}>
-                  {(settings.clipCommandEnabled ?? true) ? 'ENABLED' : 'DISABLED'}
-                </span>
-              </div>
-            </div>
+          <CollapsibleSection
+            id="clip"
+            title="Stream Clipping (!clip Command) & Discord"
+            icon="🎬"
+            style={{ borderLeft: '4px solid #00d2ff' }}
+            badge={
+              <span style={{ fontSize: '0.78em', color: (settings.clipCommandEnabled ?? true) ? '#00d2ff' : '#ef4444', fontWeight: 'bold' }}>
+                {(settings.clipCommandEnabled ?? true) ? 'ENABLED' : 'DISABLED'}
+              </span>
+            }
+            headerRight={
+              <label className="toggle-switch" title="Enable/Disable !clip Command">
+                <input
+                  type="checkbox"
+                  checked={settings.clipCommandEnabled ?? true}
+                  onChange={(e) => handleSettingsChange({ clipCommandEnabled: e.target.checked })}
+                />
+                <span className="toggle-slider"></span>
+              </label>
+            }
+            hidden={!isSectionVisible('clip')}
+            isCollapsed={isSectionCollapsed('clip')}
+            onToggle={() => toggleSection('clip')}
+          >
+            <p className="card-description" style={{ marginBottom: '14px' }}>
+              Allows viewers in Twitch chat to use <code>!clip</code> (or <code>!clip 45</code>, <code>!clip 30</code>) to clip the last N seconds of your stream via OBS Replay Buffer and automatically upload the video clip to your Discord clips channel!
+            </p>
 
             <div className="form-grid">
               <div style={{ background: 'rgba(145, 70, 255, 0.08)', border: '1px solid rgba(145, 70, 255, 0.25)', borderRadius: '8px', padding: '12px 16px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
                 <label className="input-label" style={{ fontWeight: 'bold', margin: 0, color: '#c084fc', display: 'flex', alignItems: 'center', gap: '6px' }}>
                   🎥 Clip Generation Engine
                 </label>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '10px' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))', gap: '10px' }}>
                   <label
                     style={{
                       display: 'flex',
@@ -1876,8 +2027,8 @@ export default function SettingsConfigPage() {
                 </div>
               </div>
 
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 14px', background: 'rgba(255, 255, 255, 0.04)', borderRadius: '8px', border: '1px solid rgba(255, 255, 255, 0.08)' }}>
-                <div>
+              <div className="settings-toggle-row">
+                <div style={{ flex: '1 1 200px' }}>
                   <div style={{ fontWeight: 'bold', fontSize: '0.9em' }}>📤 Auto-Post Clips to Discord</div>
                   <div style={{ fontSize: '0.75em', opacity: 0.6 }}>Automatically sends created clips &amp; previews to your Discord webhook.</div>
                 </div>
@@ -1891,8 +2042,8 @@ export default function SettingsConfigPage() {
                 </label>
               </div>
 
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 14px', background: 'rgba(255, 255, 255, 0.04)', borderRadius: '8px', border: '1px solid rgba(255, 255, 255, 0.08)' }}>
-                <div>
+              <div className="settings-toggle-row">
+                <div style={{ flex: '1 1 200px' }}>
                   <div style={{ fontWeight: 'bold', fontSize: '0.9em' }}>✏️ Allow Viewer Custom Clip Titles</div>
                   <div style={{ fontSize: '0.75em', opacity: 0.6 }}>Allows viewers to name clips using <code>!clip &lt;title&gt;</code>.</div>
                 </div>
@@ -1921,8 +2072,8 @@ export default function SettingsConfigPage() {
                 </span>
               </div>
 
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 14px', background: 'rgba(255, 255, 255, 0.04)', borderRadius: '8px', border: '1px solid rgba(255, 255, 255, 0.08)' }}>
-                <div>
+              <div className="settings-toggle-row">
+                <div style={{ flex: '1 1 200px' }}>
                   <div style={{ fontWeight: 'bold', fontSize: '0.9em' }}>✨ Show On-Screen Clip Toast on Overlay</div>
                   <div style={{ fontSize: '0.75em', opacity: 0.6 }}>Displays an animated clipping notification card on stream when !clip is used.</div>
                 </div>
@@ -1936,8 +2087,8 @@ export default function SettingsConfigPage() {
                 </label>
               </div>
 
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 14px', background: 'rgba(255, 255, 255, 0.04)', borderRadius: '8px', border: '1px solid rgba(255, 255, 255, 0.08)' }}>
-                <div>
+              <div className="settings-toggle-row">
+                <div style={{ flex: '1 1 200px' }}>
                   <div style={{ fontWeight: 'bold', fontSize: '0.9em' }}>💬 Post Clip Link to Twitch Chat</div>
                   <div style={{ fontSize: '0.75em', opacity: 0.6 }}>Sends the clip creation message and twitch.tv clip link directly into your Twitch chat.</div>
                 </div>
@@ -1952,7 +2103,7 @@ export default function SettingsConfigPage() {
               </div>
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', paddingTop: '6px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
                   <button
                     type="button"
                     onClick={handleTestClipWebhook}
@@ -1992,9 +2143,10 @@ export default function SettingsConfigPage() {
               </div>
 
             </div>
-          </section>
+          </CollapsibleSection>
 
         </div>
+        </AdminShell>
       </main>
     </div>
   );

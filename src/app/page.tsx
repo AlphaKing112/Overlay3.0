@@ -13,6 +13,7 @@ import * as workerTimers from 'worker-timers';
 import { parseCoordinateString, distanceInMeters, calculateDistanceProgress } from '@/utils/location-utils';
 import { DistanceTracker } from '@/components/DistanceTracker';
 import { CountdownTimer } from '@/components/CountdownTimer';
+import { AdminShell, CollapsibleSection, type AdminNavCategory, type AdminNavSection } from '@/components/AdminShell';
 import { formatSecondsClock, formatAddedTimeText, getCountdownDisplaySeconds, computeDonationAddedSeconds } from '@/lib/countdown-helper';
 import type { CountdownAddEvent, CountdownColor, CountdownDesign, CountdownPosition, CountdownDonoRateMode } from '@/types/settings';
 import {
@@ -34,70 +35,6 @@ declare global {
       };
     };
   }
-}
-
-interface CollapsibleSectionProps {
-  id: string;
-  title: string;
-  icon?: string;
-  badge?: React.ReactNode;
-  headerRight?: React.ReactNode;
-  isCollapsed: boolean;
-  onToggle: () => void;
-  style?: React.CSSProperties;
-  children: React.ReactNode;
-}
-
-function CollapsibleSection({
-  id,
-  title,
-  icon,
-  badge,
-  headerRight,
-  isCollapsed,
-  onToggle,
-  style,
-  children
-}: CollapsibleSectionProps) {
-  return (
-    <section id={`section-${id}`} className={`settings-section ${isCollapsed ? 'collapsed' : ''}`} style={style}>
-      <div
-        className="section-header clickable-header"
-        onClick={onToggle}
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          cursor: 'pointer',
-          userSelect: 'none',
-          marginBottom: isCollapsed ? 0 : '1.25rem',
-          paddingBottom: isCollapsed ? 0 : '0.875rem',
-          borderBottom: isCollapsed ? 'none' : '1px solid rgba(255, 255, 255, 0.1)',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          {icon && <span style={{ fontSize: '1.2em' }}>{icon}</span>}
-          <h2 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>{title}</h2>
-          {badge}
-          <span style={{
-            fontSize: '0.75em',
-            opacity: 0.6,
-            transform: isCollapsed ? 'rotate(-90deg)' : 'rotate(0deg)',
-            transition: 'transform 0.2s ease',
-            display: 'inline-block'
-          }}>
-            ▼
-          </span>
-        </div>
-        {headerRight && (
-          <div onClick={(e) => e.stopPropagation()}>
-            {headerRight}
-          </div>
-        )}
-      </div>
-      {!isCollapsed && children}
-    </section>
-  );
 }
 
 export default function AdminPage() {
@@ -303,24 +240,90 @@ export default function AdminPage() {
 
   const collapseAllSections = () => {
     const allCollapsed: Record<string, boolean> = {
-      apiKeys: true,
-      obs: true,
       global: true,
       location: true,
-      time: true,
       minimap: true,
-      bitrate: true,
+      altitudespeed: true,
+      calories: true,
       distance: true,
       donation: true,
       subgoals: true,
-      calories: true,
+      countdown: true,
       shoutout: true,
+      bitrate: true,
       todo: true,
       socials: true,
       urls: true,
     };
     setCollapsedSections(allCollapsed);
     try { localStorage.setItem('admin_collapsed_sections', JSON.stringify(allCollapsed)); } catch {}
+  };
+
+  const [activeCategory, setActiveCategory] = useState<string>('all');
+  const [sectionSearch, setSectionSearch] = useState<string>('');
+  const [showActiveOnly, setShowActiveOnly] = useState<boolean>(false);
+
+  const adminCategories: AdminNavCategory[] = [
+    { id: 'all', label: 'All Sections', icon: '✨' },
+    { id: 'hud', label: 'Overlay HUD', icon: '🎨' },
+    { id: 'goals', label: 'Goals & Timer', icon: '🎯' },
+    { id: 'trackers', label: 'Map & Trackers', icon: '🗺️' },
+    { id: 'chat', label: 'Chat & Network', icon: '📣' },
+    { id: 'embeds', label: 'Links & Embeds', icon: '🔗' },
+  ];
+
+  const adminSections: AdminNavSection[] = [
+    { id: 'global', title: 'Global Styling & Fonts', icon: '🎨', category: 'hud', keywords: 'font theme background stroke color' },
+    { id: 'location', title: 'Location, Time & Weather', icon: '📍', category: 'hud', isActive: settings.showTimeWeatherLocation !== false, keywords: 'gps weather clock date temperature city' },
+    { id: 'socials', title: 'Social Media Rotator', icon: '📲', category: 'hud', isActive: settings.showSocials !== false, keywords: 'kick twitch youtube instagram tiktok x' },
+    { id: 'countdown', title: 'Subathon / Countdown', icon: '⏱️', category: 'goals', isActive: Boolean(settings.showCountdown), keywords: 'timer subathon add time animation design sub dono' },
+    { id: 'donation', title: 'Donation Goals & SE', icon: '💰', category: 'goals', isActive: Boolean(settings.showDonationGoals), keywords: 'streamelements tip money goal dono' },
+    { id: 'subgoals', title: 'Twitch Sub Goals', icon: '🔔', category: 'goals', isActive: Boolean(settings.showSubGoals), keywords: 'subscribers daily total goals' },
+    { id: 'todo', title: 'To-Do & Sub Challenges', icon: '✅', category: 'goals', isActive: Boolean(settings.showTodoList), keywords: 'tasks checklist challenges new subs' },
+    { id: 'minimap', title: 'Map', icon: '🗺️', category: 'trackers', isActive: Boolean(settings.showMinimap || settings.minimapSpeedBased), keywords: 'minimap zoom style circle square full map' },
+    { id: 'distance', title: 'Distance Goal Bar', icon: '🛼', category: 'trackers', isActive: Boolean(settings.showDistanceTracker), keywords: 'gps destination miles km progress walk' },
+    { id: 'altitudespeed', title: 'Altitude & Speed', icon: '📊', category: 'trackers', keywords: 'elevation mph kmh speed altitude' },
+    { id: 'calories', title: 'Calorie Tracker', icon: '🔥', category: 'trackers', isActive: Boolean(settings.showCalorieTracker), keywords: 'kcal burn fitness' },
+    { id: 'shoutout', title: 'Chat Commands & Alerts', icon: '📣', category: 'chat', keywords: 'twitch bot pic clip raid shoutout noalbs' },
+    { id: 'bitrate', title: 'Bitrate & Network', icon: '📡', category: 'chat', keywords: 'belabox low bitrate alert rtt threshold' },
+    { id: 'urls', title: 'Custom Links & Embeds', icon: '🔗', category: 'embeds', isActive: Boolean(settings.urls && settings.urls.some(u => u.active)), keywords: 'browser source iframe widget' },
+  ];
+
+  const isSectionVisible = (sectionId: string): boolean => {
+    const meta = adminSections.find((s) => s.id === sectionId);
+    if (!meta) return true;
+    if (activeCategory !== 'all' && meta.category !== activeCategory) return false;
+    if (showActiveOnly && meta.isActive === false) return false;
+    if (showActiveOnly && meta.isActive === undefined) return false;
+    const q = sectionSearch.trim().toLowerCase();
+    if (q) {
+      const hay = `${meta.title} ${meta.keywords || ''} ${meta.id}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  };
+
+  const visibleSectionsCount = adminSections.filter((s) => isSectionVisible(s.id)).length;
+
+  const jumpToSection = (sectionId: string) => {
+    const meta = adminSections.find((s) => s.id === sectionId);
+    if (meta && activeCategory !== 'all' && meta.category !== activeCategory) {
+      setActiveCategory('all');
+    }
+    if (showActiveOnly && meta && !meta.isActive) {
+      setShowActiveOnly(false);
+    }
+    if (sectionSearch) setSectionSearch('');
+    setCollapsedSections((prev) => {
+      if (!prev[sectionId]) return prev;
+      const next = { ...prev, [sectionId]: false };
+      try { localStorage.setItem('admin_collapsed_sections', JSON.stringify(next)); } catch {}
+      return next;
+    });
+    setTimeout(() => {
+      const el = document.getElementById(`section-${sectionId}`);
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 60);
   };
 
   // Custom location input state (for debouncing)
@@ -1804,60 +1807,124 @@ export default function AdminPage() {
 
       {/* Main Content */}
       <main className="main-content">
-        <div className="settings-container">
-
-          {/* Low Bitrate & Switcher Studio Banner */}
-          <div
-            style={{
-              background: 'linear-gradient(135deg, rgba(245, 158, 11, 0.12), rgba(99, 102, 241, 0.12))',
-              border: '1px solid rgba(245, 158, 11, 0.3)',
-              borderRadius: '12px',
-              padding: '16px 20px',
-              marginBottom: '20px',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              flexWrap: 'wrap',
-              gap: '12px'
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-              <span style={{ fontSize: '1.8rem' }}>⚡</span>
-              <div>
-                <div style={{ fontWeight: 'bold', fontSize: '1rem', color: '#fbbf24' }}>
-                  Low Bitrate &amp; OBS Switcher Studio
+        <AdminShell
+          categories={adminCategories}
+          sections={adminSections}
+          activeCategory={activeCategory}
+          onSelectCategory={setActiveCategory}
+          searchQuery={sectionSearch}
+          onSearchChange={setSectionSearch}
+          showActiveOnly={showActiveOnly}
+          onToggleActiveOnly={() => setShowActiveOnly((v) => !v)}
+          supportsActiveFilter={true}
+          onExpandAll={expandAllSections}
+          onCollapseAll={collapseAllSections}
+          onJumpToSection={jumpToSection}
+          visibleCount={visibleSectionsCount}
+          overviewBanner={
+            <div className="admin-overview-card">
+              <div className="admin-overview-top">
+                <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
+                  <span style={{ fontSize: '1.6rem', flexShrink: 0 }}>🎛️</span>
+                  <div>
+                    <div style={{ fontWeight: 700, fontSize: '1rem', color: '#f8fafc', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                      <span>Overlay Workspace</span>
+                      <span style={{ fontSize: '0.74rem', padding: '2px 8px', borderRadius: '999px', background: 'rgba(34, 197, 94, 0.16)', color: '#86efac', border: '1px solid rgba(74, 222, 128, 0.35)' }}>
+                        {adminSections.filter((s) => s.isActive).length} Active Modules
+                      </span>
+                    </div>
+                    <div style={{ fontSize: '0.8rem', opacity: 0.72, color: '#cbd5e1', marginTop: '2px' }}>
+                      Filter by category, jump to any module, or copy your OBS Browser Source link.
+                    </div>
+                  </div>
                 </div>
-                <div style={{ fontSize: '0.82rem', opacity: 0.8, color: '#e2e8f0', marginTop: '2px' }}>
-                  OBS WebSocket connection, automatic low-bitrate scene switching, stream telemetry, and diagnostics are managed in Switcher Studio.
+                <div className="admin-overview-actions">
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => router.push('/low-bitrate')}
+                    style={{
+                      background: 'linear-gradient(135deg, #f59e0b, #d97706)',
+                      color: '#000',
+                      fontWeight: 'bold',
+                      padding: '8px 14px',
+                      minHeight: '38px',
+                    }}
+                  >
+                    ⚡ Switcher Studio
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={() => {
+                      const url = `${window.location.origin}/overlay`;
+                      navigator.clipboard.writeText(url);
+                      setToast({ type: 'saved', message: '📋 Overlay OBS link copied to clipboard!' });
+                      setTimeout(() => setToast(null), 2500);
+                    }}
+                    style={{ padding: '8px 14px', minHeight: '38px', fontWeight: 600 }}
+                  >
+                    📋 Copy OBS URL
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={() => window.open('/map', '_blank')}
+                    style={{ padding: '8px 14px', minHeight: '38px', fontWeight: 600 }}
+                  >
+                    🗺️ Full Map
+                  </button>
                 </div>
               </div>
+
+              <div className="admin-active-pills">
+                <span style={{ fontSize: '0.73rem', opacity: 0.55, marginRight: '2px' }}>Quick Jump:</span>
+                {adminSections
+                  .filter((s) => s.isActive !== undefined)
+                  .map((s) => (
+                    <button
+                      key={s.id}
+                      type="button"
+                      className={`admin-active-chip ${s.isActive ? 'is-on' : ''}`}
+                      onClick={() => jumpToSection(s.id)}
+                      title={`Jump to ${s.title}`}
+                    >
+                      <span>{s.icon}</span>
+                      <span>{s.title}</span>
+                    </button>
+                  ))}
+              </div>
             </div>
-            <button
-              type="button"
-              className="btn"
-              onClick={() => router.push('/low-bitrate')}
-              style={{
-                background: 'linear-gradient(135deg, #f59e0b, #d97706)',
-                color: '#000',
-                fontWeight: 'bold',
-                padding: '8px 18px',
-                borderRadius: '8px',
-                border: 'none',
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px'
-              }}
-            >
-              <span>🚀</span> Open Switcher Studio
-            </button>
-          </div>
+          }
+          emptyState={
+            <div className="settings-section" style={{ textAlign: 'center', padding: '2.5rem 1.25rem' }}>
+              <div style={{ fontSize: '2rem', marginBottom: '8px' }}>🔍</div>
+              <div style={{ fontSize: '1.05rem', fontWeight: 600, marginBottom: '6px' }}>No matching sections</div>
+              <p style={{ opacity: 0.7, fontSize: '0.88rem', marginBottom: '16px' }}>
+                Try clearing your search or switching back to All Sections.
+              </p>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => {
+                  setActiveCategory('all');
+                  setSectionSearch('');
+                  setShowActiveOnly(false);
+                }}
+              >
+                Show All Sections
+              </button>
+            </div>
+          }
+        >
+        <div className="settings-container">
 
           {/* Global Styling & Fonts Section */}
           <CollapsibleSection
             id="global"
             title="Global Styling & Fonts"
             icon="🎨"
+            hidden={!isSectionVisible('global')}
             isCollapsed={isSectionCollapsed('global')}
             onToggle={() => toggleSection('global')}
           >
@@ -1901,6 +1968,7 @@ export default function AdminPage() {
             id="location"
             title="Location, Time & Weather"
             icon="📍"
+            hidden={!isSectionVisible('location')}
             headerRight={
               <button
                 type="button"
@@ -2208,6 +2276,7 @@ export default function AdminPage() {
             id="minimap"
             title="Map"
             icon="🗺️"
+            hidden={!isSectionVisible('minimap')}
             isCollapsed={isSectionCollapsed('minimap')}
             onToggle={() => toggleSection('minimap')}
           >
@@ -2797,6 +2866,7 @@ export default function AdminPage() {
             id="altitudespeed"
             title="Altitude & Speed"
             icon="📊"
+            hidden={!isSectionVisible('altitudespeed')}
             isCollapsed={isSectionCollapsed('altitudespeed')}
             onToggle={() => toggleSection('altitudespeed')}
           >
@@ -2832,6 +2902,7 @@ export default function AdminPage() {
             id="calories"
             title="Calorie Tracker"
             icon="🔥"
+            hidden={!isSectionVisible('calories')}
             headerRight={
               <label className="checkbox-label" style={{ margin: 0 }}>
                 <input
@@ -2967,6 +3038,7 @@ export default function AdminPage() {
             id="distance"
             title="Distance Goal Progress Bar"
             icon="🛼"
+            hidden={!isSectionVisible('distance')}
             badge={
               <span className="badge" style={{ background: 'rgba(0, 255, 102, 0.15)', color: '#00ff66', border: '1px solid rgba(0, 255, 102, 0.3)', padding: '2px 8px', borderRadius: '4px', fontSize: '0.8em', fontWeight: 'bold' }}>
                 Walk / Skate / Run
@@ -3756,6 +3828,7 @@ export default function AdminPage() {
             id="donation"
             title="Donation Goals & StreamElements"
             icon="💰"
+            hidden={!isSectionVisible('donation')}
             headerRight={
               <label className="checkbox-label" style={{ margin: 0 }}>
                 <input
@@ -4095,6 +4168,7 @@ export default function AdminPage() {
             id="subgoals"
             title="Twitch Sub Goals"
             icon="🔔"
+            hidden={!isSectionVisible('subgoals')}
             headerRight={
               <label className="checkbox-label" style={{ margin: 0 }}>
                 <input
@@ -4465,6 +4539,7 @@ export default function AdminPage() {
             id="countdown"
             title="Subathon / Countdown Timer"
             icon="⏱️"
+            hidden={!isSectionVisible('countdown')}
             badge={
               settings.showCountdown ? (
                 <span style={{
@@ -4806,7 +4881,7 @@ export default function AdminPage() {
                   </div>
 
                   {/* Auto-Add Time Rules: Subs & Donations */}
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '14px', marginBottom: '16px' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 260px), 1fr))', gap: '14px', marginBottom: '16px' }}>
                     {/* Sub Auto-Add */}
                     <div className="setting-group" style={{ background: 'rgba(145, 70, 255, 0.08)', border: '1px solid rgba(145, 70, 255, 0.3)', padding: '14px', borderRadius: '10px', marginBottom: 0 }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
@@ -5093,6 +5168,7 @@ export default function AdminPage() {
             id="shoutout"
             title="Chat Commands & Collab Shoutouts"
             icon="📣"
+            hidden={!isSectionVisible('shoutout')}
             isCollapsed={isSectionCollapsed('shoutout')}
             onToggle={() => toggleSection('shoutout')}
           >
@@ -5268,7 +5344,7 @@ export default function AdminPage() {
                   <label className="input-label" style={{ fontSize: '0.85em', fontWeight: 'bold', color: '#00d2ff', marginBottom: '8px', display: 'block' }}>
                     🎥 Clip Generation Engine
                   </label>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '10px' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 240px), 1fr))', gap: '10px' }}>
                     <label style={{
                       display: 'flex',
                       alignItems: 'flex-start',
@@ -5422,7 +5498,7 @@ export default function AdminPage() {
                 </div>
 
                 {/* Discord Auto-Post, Preview Mode, Viewer Custom Titles */}
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: '12px', marginBottom: '16px' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 240px), 1fr))', gap: '12px', marginBottom: '16px' }}>
                   <label style={{ display: 'flex', alignItems: 'center', gap: '10px', background: 'rgba(255, 255, 255, 0.03)', padding: '12px', borderRadius: '8px', border: '1px solid rgba(255, 255, 255, 0.08)', cursor: 'pointer' }}>
                     <input
                       type="checkbox"
@@ -5511,7 +5587,7 @@ export default function AdminPage() {
                 </div>
 
                 {/* Toast on Overlay & Chat Reply Template */}
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '14px', alignItems: 'center' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 260px), 1fr))', gap: '14px', alignItems: 'center' }}>
                   <label style={{ display: 'flex', alignItems: 'center', gap: '10px', background: 'rgba(255, 255, 255, 0.03)', padding: '12px', borderRadius: '8px', border: '1px solid rgba(255, 255, 255, 0.08)', cursor: 'pointer' }}>
                     <input
                       type="checkbox"
@@ -5702,7 +5778,7 @@ export default function AdminPage() {
                 </div>
 
                 {/* Toast on Overlay & Chat Reply Template */}
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '14px', alignItems: 'center' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 260px), 1fr))', gap: '14px', alignItems: 'center' }}>
                   <label style={{ display: 'flex', alignItems: 'center', gap: '10px', background: 'rgba(255, 255, 255, 0.03)', padding: '12px', borderRadius: '8px', border: '1px solid rgba(255, 255, 255, 0.08)', cursor: 'pointer' }}>
                     <input
                       type="checkbox"
@@ -6054,6 +6130,7 @@ export default function AdminPage() {
             id="bitrate"
             title="Bitrate & Network"
             icon="📡"
+            hidden={!isSectionVisible('bitrate')}
             isCollapsed={isSectionCollapsed('bitrate')}
             onToggle={() => toggleSection('bitrate')}
           >
@@ -6240,6 +6317,7 @@ export default function AdminPage() {
             id="todo"
             title="To-Do List & Sub Challenges"
             icon="✅"
+            hidden={!isSectionVisible('todo')}
             headerRight={
               <label className="checkbox-label" style={{ margin: 0 }}>
                 <input
@@ -6959,6 +7037,7 @@ export default function AdminPage() {
             id="socials"
             title="Social Media Rotator"
             icon="📲"
+            hidden={!isSectionVisible('socials')}
             headerRight={
               <label className="checkbox-label" style={{ margin: 0 }}>
                 <input
@@ -7094,7 +7173,7 @@ export default function AdminPage() {
 
                 {/* Position and Background */}
                 <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap', marginTop: '16px' }}>
-                  <div style={{ flex: '1 1 250px', minWidth: '250px' }}>
+                  <div style={{ flex: '1 1 220px', minWidth: 'min(100%, 220px)' }}>
                     <label className="group-label">Position</label>
                     <RadioGroup
                       value={settings.socialPosition || 'top-middle'}
@@ -7234,6 +7313,7 @@ export default function AdminPage() {
             id="urls"
             title="Custom Links & Embeds"
             icon="🔗"
+            hidden={!isSectionVisible('urls')}
             isCollapsed={isSectionCollapsed('urls')}
             onToggle={() => toggleSection('urls')}
           >
@@ -7563,6 +7643,7 @@ export default function AdminPage() {
           </CollapsibleSection>
 
         </div>
+        </AdminShell>
       </main>
     </div>
   );
