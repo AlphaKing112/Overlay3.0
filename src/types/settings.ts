@@ -5,6 +5,19 @@ export type MapZoomLevel = 'neighbourhood' | 'city' | 'state' | 'country' | 'oce
 export type DisplayMode = 'always' | 'auto' | 'hidden';
 
 export type TodoSubSource = 'challenge' | 'daily' | 'total';
+export type CountdownDesign = 'glass' | 'neon-cyber' | 'broadcast-pill' | 'arcade-retro' | 'tactical-hud' | 'minimal-glow';
+export type CountdownColor = 'cyan' | 'neon-green' | 'cyber-pink' | 'sunset-gold' | 'crimson' | 'violet';
+export type CountdownPosition = 'top-center' | 'top-left' | 'top-right' | 'bottom-center' | 'bottom-left' | 'bottom-right';
+export type CountdownDonoRateMode = 'per_dollar' | 'per_donation';
+
+export interface CountdownAddEvent {
+  id: string;
+  seconds: number;
+  source: 'manual' | 'sub' | 'donation' | 'cheer';
+  label?: string;
+  username?: string;
+  timestamp: number;
+}
 
 export interface TodoItem {
   id: string;
@@ -346,6 +359,29 @@ export interface OverlaySettings {
   clipDiscordEnabled?: boolean;
   clipDiscordDeliveryMode?: 'video_auto' | 'video_boosted' | 'embed_only';
   clipAllowCustomTitle?: boolean;
+
+  // Subathon / Stream Countdown Timer
+  showCountdown?: boolean;
+  countdownTitle?: string;
+  countdownStartSeconds?: number;
+  countdownIsRunning?: boolean;
+  countdownEndTimestamp?: number | null;
+  countdownPausedRemainingMs?: number;
+  countdownStateUpdatedAt?: number;
+  countdownAddOnSub?: boolean;
+  countdownSubSeconds?: number;
+  countdownAddOnDonation?: boolean;
+  countdownDonoRateMode?: CountdownDonoRateMode;
+  countdownDonoSeconds?: number;
+  countdownDonoMinAmount?: number;
+  countdownDesign?: CountdownDesign;
+  countdownColor?: CountdownColor;
+  countdownPosition?: CountdownPosition;
+  countdownShowBackground?: boolean;
+  countdownScale?: number;
+  countdownX?: number;
+  countdownY?: number;
+  countdownLastAddEvent?: CountdownAddEvent | null;
 }
 
 // Default settings (single source of truth)
@@ -657,11 +693,32 @@ export const DEFAULT_OVERLAY_SETTINGS: OverlaySettings = {
   clipDiscordEnabled: true,
   clipDiscordDeliveryMode: 'video_auto',
   clipAllowCustomTitle: true,
+  showCountdown: false,
+  countdownTitle: 'SUBATHON',
+  countdownStartSeconds: 3600,
+  countdownIsRunning: false,
+  countdownEndTimestamp: null,
+  countdownPausedRemainingMs: 3600000,
+  countdownStateUpdatedAt: 0,
+  countdownAddOnSub: true,
+  countdownSubSeconds: 60,
+  countdownAddOnDonation: true,
+  countdownDonoRateMode: 'per_dollar',
+  countdownDonoSeconds: 30,
+  countdownDonoMinAmount: 1,
+  countdownDesign: 'glass',
+  countdownColor: 'cyan',
+  countdownPosition: 'top-center',
+  countdownShowBackground: true,
+  countdownScale: 1.0,
+  countdownX: 0,
+  countdownY: 0,
+  countdownLastAddEvent: null,
 };
 
 // Valid settings schema for validation
-// Note: 'todos', 'urls', 'donationGoals', 'shoutout', 'obsStreamCommandSignal', 'obsSceneSwitchSignal', 'obsSourceToggleSignal', 'obsSourceRemoveSignal', and 'noalbsCommandsList' are handled separately in the validator as they are objects/arrays
-export const SETTINGS_CONFIG: Record<Exclude<keyof OverlaySettings, 'todos' | 'urls' | 'donationGoals' | 'shoutout' | 'obsStreamCommandSignal' | 'obsSceneSwitchSignal' | 'obsSourceToggleSignal' | 'obsSourceRemoveSignal' | 'noalbsCommandsList'>, 'boolean' | 'string' | 'number'> = {
+// Note: 'todos', 'urls', 'donationGoals', 'shoutout', 'obsStreamCommandSignal', 'obsSceneSwitchSignal', 'obsSourceToggleSignal', 'obsSourceRemoveSignal', 'noalbsCommandsList', and 'countdownLastAddEvent' are handled separately in the validator as they are objects/arrays
+export const SETTINGS_CONFIG: Record<Exclude<keyof OverlaySettings, 'todos' | 'urls' | 'donationGoals' | 'shoutout' | 'obsStreamCommandSignal' | 'obsSceneSwitchSignal' | 'obsSourceToggleSignal' | 'obsSourceRemoveSignal' | 'noalbsCommandsList' | 'countdownLastAddEvent'>, 'boolean' | 'string' | 'number'> = {
   shoutoutAnnouncementTemplate: 'string',
   shoutoutX: 'number',
   shoutoutY: 'number',
@@ -924,6 +981,26 @@ export const SETTINGS_CONFIG: Record<Exclude<keyof OverlaySettings, 'todos' | 'u
   clipDiscordEnabled: 'boolean',
   clipDiscordDeliveryMode: 'string',
   clipAllowCustomTitle: 'boolean',
+  showCountdown: 'boolean',
+  countdownTitle: 'string',
+  countdownStartSeconds: 'number',
+  countdownIsRunning: 'boolean',
+  countdownEndTimestamp: 'number',
+  countdownPausedRemainingMs: 'number',
+  countdownStateUpdatedAt: 'number',
+  countdownAddOnSub: 'boolean',
+  countdownSubSeconds: 'number',
+  countdownAddOnDonation: 'boolean',
+  countdownDonoRateMode: 'string',
+  countdownDonoSeconds: 'number',
+  countdownDonoMinAmount: 'number',
+  countdownDesign: 'string',
+  countdownColor: 'string',
+  countdownPosition: 'string',
+  countdownShowBackground: 'boolean',
+  countdownScale: 'number',
+  countdownX: 'number',
+  countdownY: 'number',
 };
 
 // SSE message types

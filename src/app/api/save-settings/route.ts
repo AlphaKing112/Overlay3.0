@@ -97,6 +97,18 @@ async function handlePOST(request: NextRequest) {
           settings.todos = reconciledTodos;
         }
       }
+
+      // Preserve live countdown timer state if a sub/donation or timer mutation happened more recently than this save
+      if (
+        typeof existingSettings.countdownStateUpdatedAt === 'number' &&
+        existingSettings.countdownStateUpdatedAt > (settings.countdownStateUpdatedAt || 0)
+      ) {
+        settings.countdownIsRunning = existingSettings.countdownIsRunning;
+        settings.countdownEndTimestamp = existingSettings.countdownEndTimestamp;
+        settings.countdownPausedRemainingMs = existingSettings.countdownPausedRemainingMs;
+        settings.countdownLastAddEvent = existingSettings.countdownLastAddEvent;
+        settings.countdownStateUpdatedAt = existingSettings.countdownStateUpdatedAt;
+      }
     }
     
     const startTime = Date.now();

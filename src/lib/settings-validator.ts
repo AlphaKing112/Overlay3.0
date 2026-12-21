@@ -14,6 +14,7 @@ export const VALID_SETTINGS_KEYS = new Set<string>([
   'obsSourceToggleSignal',
   'obsSourceRemoveSignal',
   'noalbsCommandsList',
+  'countdownLastAddEvent',
   'settings'
 ]);
 
@@ -684,6 +685,41 @@ export function validateAndSanitizeSettings(input: unknown): OverlaySettings {
         ? cleanSettings.clipDiscordDeliveryMode
         : DEFAULT_OVERLAY_SETTINGS.clipDiscordDeliveryMode,
     clipAllowCustomTitle: typeof cleanSettings.clipAllowCustomTitle === 'boolean' ? cleanSettings.clipAllowCustomTitle : DEFAULT_OVERLAY_SETTINGS.clipAllowCustomTitle,
+    showCountdown: typeof cleanSettings.showCountdown === 'boolean' ? cleanSettings.showCountdown : DEFAULT_OVERLAY_SETTINGS.showCountdown,
+    countdownTitle: typeof cleanSettings.countdownTitle === 'string' ? cleanSettings.countdownTitle.slice(0, 60) : DEFAULT_OVERLAY_SETTINGS.countdownTitle,
+    countdownStartSeconds: typeof cleanSettings.countdownStartSeconds === 'number' ? Math.max(0, Math.min(8640000, Math.round(cleanSettings.countdownStartSeconds))) : DEFAULT_OVERLAY_SETTINGS.countdownStartSeconds,
+    countdownIsRunning: typeof cleanSettings.countdownIsRunning === 'boolean' ? cleanSettings.countdownIsRunning : DEFAULT_OVERLAY_SETTINGS.countdownIsRunning,
+    countdownEndTimestamp: typeof cleanSettings.countdownEndTimestamp === 'number' ? cleanSettings.countdownEndTimestamp : (cleanSettings.countdownEndTimestamp === null ? null : DEFAULT_OVERLAY_SETTINGS.countdownEndTimestamp),
+    countdownPausedRemainingMs: typeof cleanSettings.countdownPausedRemainingMs === 'number' ? Math.max(0, cleanSettings.countdownPausedRemainingMs) : DEFAULT_OVERLAY_SETTINGS.countdownPausedRemainingMs,
+    countdownStateUpdatedAt: typeof cleanSettings.countdownStateUpdatedAt === 'number' ? Math.max(0, cleanSettings.countdownStateUpdatedAt) : DEFAULT_OVERLAY_SETTINGS.countdownStateUpdatedAt,
+    countdownAddOnSub: typeof cleanSettings.countdownAddOnSub === 'boolean' ? cleanSettings.countdownAddOnSub : DEFAULT_OVERLAY_SETTINGS.countdownAddOnSub,
+    countdownSubSeconds: typeof cleanSettings.countdownSubSeconds === 'number' ? Math.max(0, Math.min(86400, Math.round(cleanSettings.countdownSubSeconds))) : DEFAULT_OVERLAY_SETTINGS.countdownSubSeconds,
+    countdownAddOnDonation: typeof cleanSettings.countdownAddOnDonation === 'boolean' ? cleanSettings.countdownAddOnDonation : DEFAULT_OVERLAY_SETTINGS.countdownAddOnDonation,
+    countdownDonoRateMode: (cleanSettings.countdownDonoRateMode === 'per_dollar' || cleanSettings.countdownDonoRateMode === 'per_donation') ? cleanSettings.countdownDonoRateMode : DEFAULT_OVERLAY_SETTINGS.countdownDonoRateMode,
+    countdownDonoSeconds: typeof cleanSettings.countdownDonoSeconds === 'number' ? Math.max(0, Math.min(86400, Math.round(cleanSettings.countdownDonoSeconds))) : DEFAULT_OVERLAY_SETTINGS.countdownDonoSeconds,
+    countdownDonoMinAmount: typeof cleanSettings.countdownDonoMinAmount === 'number' ? Math.max(0, Math.min(10000, cleanSettings.countdownDonoMinAmount)) : DEFAULT_OVERLAY_SETTINGS.countdownDonoMinAmount,
+    countdownDesign: (cleanSettings.countdownDesign === 'glass' || cleanSettings.countdownDesign === 'neon-cyber' || cleanSettings.countdownDesign === 'broadcast-pill' || cleanSettings.countdownDesign === 'arcade-retro' || cleanSettings.countdownDesign === 'tactical-hud' || cleanSettings.countdownDesign === 'minimal-glow') ? cleanSettings.countdownDesign : DEFAULT_OVERLAY_SETTINGS.countdownDesign,
+    countdownColor: (cleanSettings.countdownColor === 'cyan' || cleanSettings.countdownColor === 'neon-green' || cleanSettings.countdownColor === 'cyber-pink' || cleanSettings.countdownColor === 'sunset-gold' || cleanSettings.countdownColor === 'crimson' || cleanSettings.countdownColor === 'violet') ? cleanSettings.countdownColor : DEFAULT_OVERLAY_SETTINGS.countdownColor,
+    countdownPosition: (cleanSettings.countdownPosition === 'top-center' || cleanSettings.countdownPosition === 'top-left' || cleanSettings.countdownPosition === 'top-right' || cleanSettings.countdownPosition === 'bottom-center' || cleanSettings.countdownPosition === 'bottom-left' || cleanSettings.countdownPosition === 'bottom-right') ? cleanSettings.countdownPosition : DEFAULT_OVERLAY_SETTINGS.countdownPosition,
+    countdownShowBackground: typeof cleanSettings.countdownShowBackground === 'boolean' ? cleanSettings.countdownShowBackground : DEFAULT_OVERLAY_SETTINGS.countdownShowBackground,
+    countdownScale: typeof cleanSettings.countdownScale === 'number' ? Math.min(Math.max(cleanSettings.countdownScale, 0.3), 3.0) : DEFAULT_OVERLAY_SETTINGS.countdownScale,
+    countdownX: typeof cleanSettings.countdownX === 'number' ? Math.min(Math.max(cleanSettings.countdownX, -2000), 2000) : DEFAULT_OVERLAY_SETTINGS.countdownX,
+    countdownY: typeof cleanSettings.countdownY === 'number' ? Math.min(Math.max(cleanSettings.countdownY, -2000), 2000) : DEFAULT_OVERLAY_SETTINGS.countdownY,
+    countdownLastAddEvent: (() => {
+      const ev = settings.countdownLastAddEvent;
+      if (!ev || typeof ev !== 'object') return null;
+      const e = ev as Record<string, unknown>;
+      if (typeof e.id !== 'string' || typeof e.seconds !== 'number' || typeof e.timestamp !== 'number') return null;
+      const src = e.source === 'manual' || e.source === 'sub' || e.source === 'donation' || e.source === 'cheer' ? e.source : 'manual';
+      return {
+        id: e.id.slice(0, 120),
+        seconds: Math.round(e.seconds),
+        source: src,
+        ...(typeof e.label === 'string' ? { label: e.label.slice(0, 60) } : {}),
+        ...(typeof e.username === 'string' ? { username: e.username.slice(0, 50) } : {}),
+        timestamp: e.timestamp,
+      };
+    })(),
   };
 
   return completeSettings;

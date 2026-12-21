@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { kv } from '@vercel/kv';
-import { validateAndSanitizeSettings } from '@/lib/settings-validator';
-import { broadcastSettings } from '@/lib/settings-broadcast';
+import { applyCountdownAction, computeDonationAddedSeconds } from '@/lib/countdown-helper';
+import { loadLatestOverlaySettings, persistOverlaySettings } from '@/lib/server-settings-store';
 import { OverlayLogger } from '@/lib/logger';
 import { OverlaySettings } from '@/types/settings';
 
@@ -10,7 +10,7 @@ export const dynamic = 'force-dynamic';
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
-    const { amount, token, eventId, clientDate } = body;
+    const { amount, token, eventId, clientDate, username, sourceType } = body;
 
     if (typeof amount !== 'number' || amount <= 0 || typeof token !== 'string' || !token) {
       return NextResponse.json({ error: 'Invalid input parameters' }, { status: 400 });
@@ -19,23 +19,15 @@ export async function POST(request: NextRequest) {
     // Server-side deduplication check using Vercel KV
     if (eventId && typeof eventId === 'string') {
       const kvKey = `processed_se_event:${eventId}`;
-      // Set key with NX (only if not exists) and EX (expire in 5 seconds)
-      const result = await kv.set(kvKey, '1', { nx: true, ex: 1 });
+      // Set key with NX (only if not exists) and EX (expire in 10 seconds)
+      const result = await kv.set(kvKey, '1', { nx: true, ex: 10 });
       if (result === null) {
         OverlayLogger.overlay(`Server-side duplicate event ignored: ${eventId}`);
         return NextResponse.json({ success: true, message: 'Duplicate event already processed' });
       }
     }
 
-    // Fetch the current settings from KV or memory fallback
-    let currentSettings: OverlaySettings | null = typeof globalThis !== 'undefined' ? (globalThis.__cachedOverlaySettings as OverlaySettings) : null;
-    try {
-      const kvSettings = (await kv.get('overlay_settings')) as OverlaySettings | null;
-      if (kvSettings) currentSettings = kvSettings;
-    } catch (err) {
-      OverlayLogger.warn('KV read failed in record-donation (using in-memory fallback):', err);
-    }
-
+    const currentSettings = await loadLatestOverlaySettings();
     if (!currentSettings) {
       return NextResponse.json({ error: 'Settings not initialized' }, { status: 404 });
     }
@@ -66,7 +58,7 @@ export async function POST(request: NextRequest) {
        }
     }
 
-    const updatedSettings = {
+    let updatedSettings: OverlaySettings = {
       ...currentSettings,
       donationGoals: updatedGoals,
       totalTipCurrent: (currentSettings.totalTipCurrent || 0) + amount,
@@ -74,29 +66,35 @@ export async function POST(request: NextRequest) {
       dailyTipLastReset: newDailyTipLastReset
     };
 
-    // Update in-memory cache immediately
-    if (typeof globalThis !== 'undefined') {
-      globalThis.__cachedOverlaySettings = updatedSettings;
-      globalThis.__cachedOverlaySettingsTime = Date.now();
-      globalThis.__cachedOverlayModifiedTime = Date.now();
-      globalThis.sseCacheInvalidated = Date.now();
+    // Only pure tips / cheers add donation countdown time (subscriptions are handled by record-sub)
+    let countdownState = null;
+    let countdownAddedSeconds = 0;
+    if (sourceType !== 'sub') {
+      countdownAddedSeconds = computeDonationAddedSeconds(updatedSettings, amount);
+      if (countdownAddedSeconds > 0) {
+        const cleanAmount = `$${amount % 1 === 0 ? amount.toFixed(0) : amount.toFixed(2)}`;
+        countdownState = applyCountdownAction(updatedSettings, {
+          type: 'add',
+          seconds: countdownAddedSeconds,
+          source: sourceType === 'cheer' ? 'cheer' : 'donation',
+          username: typeof username === 'string' && username.trim() ? username.trim() : undefined,
+          label: sourceType === 'cheer' ? `${Math.round(amount * 100)} Bits` : cleanAmount,
+          eventId: typeof eventId === 'string' ? `dono:${eventId}` : undefined,
+        });
+        updatedSettings = { ...updatedSettings, ...countdownState };
+      }
     }
 
-    // Try saving to KV
-    try {
-      await Promise.all([
-        kv.set('overlay_settings', updatedSettings),
-        kv.set('overlay_settings_modified', Date.now())
-      ]);
-    } catch (err) {
-      OverlayLogger.warn('KV save failed in record-donation (using memory cache):', err);
-    }
+    await persistOverlaySettings(updatedSettings);
 
-    await broadcastSettings(updatedSettings);
+    OverlayLogger.overlay(`Successfully recorded $${amount} donation from StreamElements${countdownAddedSeconds > 0 ? ` (Countdown +${countdownAddedSeconds}s)` : ''}`);
 
-    OverlayLogger.overlay(`Successfully recorded $${amount} donation from StreamElements`);
-
-    return NextResponse.json({ success: true, donationGoals: updatedGoals });
+    return NextResponse.json({
+      success: true,
+      donationGoals: updatedGoals,
+      countdownState,
+      countdownAddedSeconds,
+    });
   } catch (error) {
     OverlayLogger.error(`Error recording donation (Status: 500):`, error);
     return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });

@@ -12,6 +12,9 @@ import { API_KEYS } from '@/utils/overlay-constants';
 import * as workerTimers from 'worker-timers';
 import { parseCoordinateString, distanceInMeters, calculateDistanceProgress } from '@/utils/location-utils';
 import { DistanceTracker } from '@/components/DistanceTracker';
+import { CountdownTimer } from '@/components/CountdownTimer';
+import { formatSecondsClock, formatAddedTimeText, getCountdownDisplaySeconds, computeDonationAddedSeconds } from '@/lib/countdown-helper';
+import type { CountdownAddEvent, CountdownColor, CountdownDesign, CountdownPosition, CountdownDonoRateMode } from '@/types/settings';
 import {
   safeObsStreamControl,
   safeObsStreamControlResult,
@@ -994,6 +997,89 @@ export default function AdminPage() {
       }
     }, 250);
   }, [isTestingFillAnimation]);
+
+  const [countdownDemoBurst, setCountdownDemoBurst] = useState<CountdownAddEvent | null>(null);
+  const [countdownCustomMin, setCountdownCustomMin] = useState<number>(5);
+  const [countdownCustomSec, setCountdownCustomSec] = useState<number>(0);
+  const [countdownActionBusy, setCountdownActionBusy] = useState<boolean>(false);
+  const [countdownNowMs, setCountdownNowMs] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    if (!settings.countdownIsRunning) return;
+    const immediate = setTimeout(() => setCountdownNowMs(Date.now()), 0);
+    const interval = setInterval(() => setCountdownNowMs(Date.now()), 500);
+    return () => {
+      clearTimeout(immediate);
+      clearInterval(interval);
+    };
+  }, [
+    settings.countdownIsRunning,
+    settings.countdownEndTimestamp,
+    settings.countdownPausedRemainingMs,
+    settings.countdownStartSeconds,
+  ]);
+
+  const countdownLiveSec = getCountdownDisplaySeconds(settings, countdownNowMs);
+
+  const handleCountdownAction = useCallback(async (payload: {
+    action: 'start' | 'pause' | 'reset' | 'add';
+    seconds?: number;
+    source?: 'manual' | 'sub' | 'donation' | 'cheer';
+    username?: string;
+    label?: string;
+    startSeconds?: number;
+  }) => {
+    if (countdownActionBusy) return;
+    setCountdownActionBusy(true);
+    try {
+      const res = await authenticatedFetch('/api/countdown', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.countdownState) {
+        throw new Error(json?.error || `HTTP ${res.status}`);
+      }
+      const nextSettings = {
+        ...(settingsRef.current || settings),
+        ...json.countdownState,
+      } as OverlaySettings;
+      setSettings(nextSettings);
+      settingsRef.current = nextSettings;
+      latestMergedSettingsRef.current = nextSettings;
+      lastLocalEditTimeRef.current = Date.now();
+      if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
+        try {
+          const bc = new BroadcastChannel('overlay_settings_sync');
+          bc.postMessage(nextSettings);
+          bc.close();
+        } catch {}
+      }
+    } catch (err) {
+      setToast({
+        type: 'error',
+        message: `Countdown update failed: ${err instanceof Error ? err.message : 'Unknown error'}`,
+      });
+      setTimeout(() => setToast(null), 3500);
+    } finally {
+      setCountdownActionBusy(false);
+    }
+  }, [countdownActionBusy, settings]);
+
+  const triggerCountdownPreviewBurst = useCallback((source: 'manual' | 'sub' | 'donation') => {
+    const subSec = settings.countdownSubSeconds ?? 60;
+    const donoSec = Math.max(1, computeDonationAddedSeconds({ ...settings, showCountdown: true, countdownAddOnDonation: true }, 5) || (settings.countdownDonoSeconds ?? 30));
+    const sec = source === 'sub' ? (subSec > 0 ? subSec : 60) : source === 'donation' ? donoSec : 60;
+    setCountdownDemoBurst({
+      id: `demo_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      seconds: sec,
+      source,
+      username: source === 'sub' ? 'ViewerPro' : source === 'donation' ? 'Supporter99' : undefined,
+      label: source === 'sub' ? 'Tier 1 Sub' : source === 'donation' ? '$5.00' : 'Added',
+      timestamp: Date.now(),
+    });
+  }, [settings]);
 
   // Debounced custom location handler
   const handleCustomLocationChange = useCallback((value: string) => {
@@ -4372,6 +4458,615 @@ export default function AdminPage() {
               </div>
             </>
             )}
+          </CollapsibleSection>
+
+          {/* Subathon / Stream Countdown Timer Section */}
+          <CollapsibleSection
+            id="countdown"
+            title="Subathon / Countdown Timer"
+            icon="⏱️"
+            badge={
+              settings.showCountdown ? (
+                <span style={{
+                  fontSize: '0.78em',
+                  padding: '2px 8px',
+                  borderRadius: '999px',
+                  background: settings.countdownIsRunning ? 'rgba(34, 197, 94, 0.2)' : 'rgba(148, 163, 184, 0.2)',
+                  color: settings.countdownIsRunning ? '#4ade80' : '#cbd5e1',
+                  border: `1px solid ${settings.countdownIsRunning ? 'rgba(34, 197, 94, 0.4)' : 'rgba(148, 163, 184, 0.35)'}`,
+                  fontWeight: 'bold',
+                  fontVariantNumeric: 'tabular-nums',
+                }}>
+                  {settings.countdownIsRunning ? 'LIVE ' : 'PAUSED '}{formatSecondsClock(countdownLiveSec)}
+                </span>
+              ) : null
+            }
+            headerRight={
+              <label className="checkbox-label" style={{ margin: 0 }}>
+                <input
+                  type="checkbox"
+                  checked={settings.showCountdown ?? false}
+                  onChange={(e) => handleSettingsChange({ showCountdown: e.target.checked })}
+                  className="checkbox-input"
+                />
+                <span className="checkbox-text" style={{ fontSize: '0.85em' }}>Show on overlay</span>
+              </label>
+            }
+            isCollapsed={isSectionCollapsed('countdown')}
+            onToggle={() => toggleSection('countdown')}
+          >
+            {!settings.showCountdown && (
+              <p className="setting-description" style={{ margin: 0, opacity: 0.75 }}>
+                Toggle &ldquo;Show on overlay&rdquo; above to display the Subathon Countdown Timer and configure auto-time for Subs &amp; Donations.
+              </p>
+            )}
+
+            {settings.showCountdown && (() => {
+              const startTotalSec = Math.max(0, Math.round(settings.countdownStartSeconds ?? 3600));
+              const startH = Math.floor(startTotalSec / 3600);
+              const startM = Math.floor((startTotalSec % 3600) / 60);
+              const startS = startTotalSec % 60;
+
+              const updateStartHMS = (h: number, m: number, s: number) => {
+                const nextStart = Math.max(0, Math.min(8640000, Math.max(0, h) * 3600 + Math.max(0, m) * 60 + Math.max(0, s)));
+                const prevPaused = settings.countdownPausedRemainingMs ?? (startTotalSec * 1000);
+                // If paused at exact start time, keep remaining readout synced too
+                if (!settings.countdownIsRunning && Math.abs(prevPaused - startTotalSec * 1000) < 1500) {
+                  handleSettingsChange({
+                    countdownStartSeconds: nextStart,
+                    countdownPausedRemainingMs: nextStart * 1000,
+                    countdownStateUpdatedAt: Date.now(),
+                  });
+                } else {
+                  handleSettingsChange({ countdownStartSeconds: nextStart });
+                }
+              };
+
+              const subSec = Math.max(0, Math.round(settings.countdownSubSeconds ?? 60));
+              const donoSec = Math.max(0, Math.round(settings.countdownDonoSeconds ?? 30));
+
+              return (
+                <>
+                  {/* Live Preview + Playback Controls */}
+                  <div style={{ marginBottom: '18px', padding: '16px', background: 'rgba(0, 0, 0, 0.42)', borderRadius: '12px', border: '1px solid rgba(255, 255, 255, 0.1)' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '14px' }}>
+                      <span style={{ fontSize: '0.82em', fontWeight: 'bold', color: 'rgba(255, 255, 255, 0.65)', letterSpacing: '0.06em' }}>
+                        LIVE COUNTDOWN PREVIEW
+                      </span>
+                      <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          className="btn btn-small"
+                          onClick={() => triggerCountdownPreviewBurst('sub')}
+                          style={{ padding: '4px 10px', fontSize: '0.8em', fontWeight: 'bold', background: 'rgba(168, 85, 247, 0.25)', border: '1px solid #a855f7', color: '#e9d5ff' }}
+                        >
+                          🎬 Test Sub Anim
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-small"
+                          onClick={() => triggerCountdownPreviewBurst('donation')}
+                          style={{ padding: '4px 10px', fontSize: '0.8em', fontWeight: 'bold', background: 'rgba(34, 197, 94, 0.22)', border: '1px solid #22c55e', color: '#bbf7d0' }}
+                        >
+                          🎬 Test Dono Anim
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-small"
+                          onClick={() => triggerCountdownPreviewBurst('manual')}
+                          style={{ padding: '4px 10px', fontSize: '0.8em', fontWeight: 'bold', background: 'rgba(34, 211, 238, 0.2)', border: '1px solid #22d3ee', color: '#cffafe' }}
+                        >
+                          🎬 Test Manual Anim
+                        </button>
+                      </div>
+                    </div>
+
+                    <div style={{ padding: '14px 12px 52px', display: 'flex', justifyContent: 'center', alignItems: 'center', overflowX: 'visible' }}>
+                      <CountdownTimer
+                        visible={true}
+                        title={settings.countdownTitle ?? 'SUBATHON'}
+                        isRunning={Boolean(settings.countdownIsRunning)}
+                        endTimestamp={settings.countdownEndTimestamp ?? null}
+                        pausedRemainingMs={settings.countdownPausedRemainingMs}
+                        startSeconds={startTotalSec}
+                        design={(settings.countdownDesign as CountdownDesign) || 'glass'}
+                        color={(settings.countdownColor as CountdownColor) || 'cyan'}
+                        position={(settings.countdownPosition as CountdownPosition) || 'top-center'}
+                        showBackground={settings.countdownShowBackground ?? true}
+                        lastAddEvent={countdownDemoBurst || settings.countdownLastAddEvent || null}
+                        isDemo={true}
+                      />
+                    </div>
+
+                    {/* Start / Pause / Reset Bar */}
+                    <div style={{ display: 'flex', gap: '10px', justifyContent: 'center', flexWrap: 'wrap', paddingTop: '6px', borderTop: '1px solid rgba(255, 255, 255, 0.08)' }}>
+                      {settings.countdownIsRunning ? (
+                        <button
+                          type="button"
+                          disabled={countdownActionBusy}
+                          onClick={() => handleCountdownAction({ action: 'pause' })}
+                          className="btn"
+                          style={{ minWidth: '140px', padding: '9px 18px', fontWeight: 'bold', background: 'linear-gradient(135deg, #f59e0b, #d97706)', color: '#000' }}
+                        >
+                          ⏸ Pause Timer
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={countdownActionBusy}
+                          onClick={() => handleCountdownAction({ action: 'start' })}
+                          className="btn"
+                          style={{ minWidth: '140px', padding: '9px 18px', fontWeight: 'bold', background: 'linear-gradient(135deg, #22c55e, #16a34a)', color: '#000' }}
+                        >
+                          ▶ Start Timer
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={countdownActionBusy}
+                        onClick={() => handleCountdownAction({ action: 'reset', startSeconds: startTotalSec })}
+                        className="btn btn-secondary"
+                        style={{ minWidth: '160px', padding: '9px 16px', fontWeight: 'bold' }}
+                      >
+                        ↺ Reset to {formatSecondsClock(startTotalSec)}
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Start Countdown Duration Setup */}
+                  <div className="setting-group" style={{ background: 'rgba(255, 255, 255, 0.04)', padding: '16px', borderRadius: '10px', marginBottom: '16px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '10px' }}>
+                      <label className="group-label" style={{ margin: 0, color: '#38bdf8', fontWeight: 'bold' }}>
+                        🏁 Start Countdown Duration
+                      </label>
+                      <span style={{ fontSize: '0.82em', opacity: 0.75 }}>
+                        Start value: <strong>{formatSecondsClock(startTotalSec)}</strong>
+                      </span>
+                    </div>
+
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(80px, 1fr))', gap: '10px', marginBottom: '12px' }}>
+                      <div>
+                        <label style={{ display: 'block', fontSize: '0.78em', opacity: 0.75, marginBottom: '4px' }}>Hours</label>
+                        <input
+                          type="number"
+                          min="0"
+                          max="999"
+                          value={startH}
+                          onChange={(e) => updateStartHMS(parseInt(e.target.value, 10) || 0, startM, startS)}
+                          className="text-input"
+                          style={{ width: '100%', textAlign: 'center', fontWeight: 'bold' }}
+                        />
+                      </div>
+                      <div>
+                        <label style={{ display: 'block', fontSize: '0.78em', opacity: 0.75, marginBottom: '4px' }}>Minutes</label>
+                        <input
+                          type="number"
+                          min="0"
+                          max="59"
+                          value={startM}
+                          onChange={(e) => updateStartHMS(startH, Math.min(59, Math.max(0, parseInt(e.target.value, 10) || 0)), startS)}
+                          className="text-input"
+                          style={{ width: '100%', textAlign: 'center', fontWeight: 'bold' }}
+                        />
+                      </div>
+                      <div>
+                        <label style={{ display: 'block', fontSize: '0.78em', opacity: 0.75, marginBottom: '4px' }}>Seconds</label>
+                        <input
+                          type="number"
+                          min="0"
+                          max="59"
+                          value={startS}
+                          onChange={(e) => updateStartHMS(startH, startM, Math.min(59, Math.max(0, parseInt(e.target.value, 10) || 0)))}
+                          className="text-input"
+                          style={{ width: '100%', textAlign: 'center', fontWeight: 'bold' }}
+                        />
+                      </div>
+                    </div>
+
+                    <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}>
+                      <span style={{ fontSize: '0.8em', opacity: 0.7, marginRight: '4px' }}>Presets:</span>
+                      {[
+                        { label: '15m', sec: 900 },
+                        { label: '30m', sec: 1800 },
+                        { label: '1h', sec: 3600 },
+                        { label: '2h', sec: 7200 },
+                        { label: '4h', sec: 14400 },
+                        { label: '8h', sec: 28800 },
+                        { label: '12h', sec: 43200 },
+                        { label: '24h', sec: 86400 },
+                      ].map((p) => (
+                        <button
+                          key={p.label}
+                          type="button"
+                          className={`btn btn-small ${startTotalSec === p.sec ? 'btn-primary' : 'btn-secondary'}`}
+                          onClick={() => handleCountdownAction({ action: 'reset', startSeconds: p.sec })}
+                          style={{ padding: '4px 10px', fontSize: '0.82em', fontWeight: 'bold' }}
+                        >
+                          {p.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Manual Add / Subtract Time Controls */}
+                  <div className="setting-group" style={{ background: 'rgba(34, 211, 238, 0.05)', border: '1px solid rgba(34, 211, 238, 0.2)', padding: '16px', borderRadius: '10px', marginBottom: '16px' }}>
+                    <label className="group-label" style={{ marginBottom: '10px', color: '#22d3ee', fontWeight: 'bold' }}>
+                      ➕ Manually Add / Adjust Time (Triggers Overlay Animation)
+                    </label>
+
+                    <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '12px' }}>
+                      {[
+                        { label: '+30s', sec: 30, neg: false },
+                        { label: '+1m', sec: 60, neg: false },
+                        { label: '+2m', sec: 120, neg: false },
+                        { label: '+5m', sec: 300, neg: false },
+                        { label: '+10m', sec: 600, neg: false },
+                        { label: '+30m', sec: 1800, neg: false },
+                        { label: '+1h', sec: 3600, neg: false },
+                        { label: '-1m', sec: -60, neg: true },
+                        { label: '-5m', sec: -300, neg: true },
+                      ].map((btn) => (
+                        <button
+                          key={btn.label}
+                          type="button"
+                          disabled={countdownActionBusy}
+                          onClick={() =>
+                            handleCountdownAction({
+                              action: 'add',
+                              seconds: btn.sec,
+                              source: 'manual',
+                              label: btn.neg ? 'Adjusted' : 'Manual Add',
+                            })
+                          }
+                          className={`btn btn-small ${btn.neg ? 'btn-danger' : 'btn-secondary'}`}
+                          style={{ padding: '6px 12px', fontWeight: 'bold', minWidth: '58px' }}
+                        >
+                          {btn.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'flex-end' }}>
+                      <div style={{ width: '90px' }}>
+                        <label style={{ display: 'block', fontSize: '0.75em', opacity: 0.75, marginBottom: '4px' }}>Minutes</label>
+                        <input
+                          type="number"
+                          min="0"
+                          max="1440"
+                          value={countdownCustomMin}
+                          onChange={(e) => setCountdownCustomMin(Math.max(0, parseInt(e.target.value, 10) || 0))}
+                          className="text-input"
+                          style={{ width: '100%', textAlign: 'center' }}
+                        />
+                      </div>
+                      <div style={{ width: '90px' }}>
+                        <label style={{ display: 'block', fontSize: '0.75em', opacity: 0.75, marginBottom: '4px' }}>Seconds</label>
+                        <input
+                          type="number"
+                          min="0"
+                          max="59"
+                          value={countdownCustomSec}
+                          onChange={(e) => setCountdownCustomSec(Math.min(59, Math.max(0, parseInt(e.target.value, 10) || 0)))}
+                          className="text-input"
+                          style={{ width: '100%', textAlign: 'center' }}
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        disabled={countdownActionBusy || (countdownCustomMin * 60 + countdownCustomSec) <= 0}
+                        onClick={() =>
+                          handleCountdownAction({
+                            action: 'add',
+                            seconds: countdownCustomMin * 60 + countdownCustomSec,
+                            source: 'manual',
+                            label: 'Manual Add',
+                          })
+                        }
+                        className="btn btn-primary btn-small"
+                        style={{ padding: '9px 14px', fontWeight: 'bold' }}
+                      >
+                        + Add Custom Time
+                      </button>
+                      <button
+                        type="button"
+                        disabled={countdownActionBusy || (countdownCustomMin * 60 + countdownCustomSec) <= 0}
+                        onClick={() =>
+                          handleCountdownAction({
+                            action: 'add',
+                            seconds: -(countdownCustomMin * 60 + countdownCustomSec),
+                            source: 'manual',
+                            label: 'Adjusted',
+                          })
+                        }
+                        className="btn btn-danger btn-small"
+                        style={{ padding: '9px 12px', fontWeight: 'bold' }}
+                      >
+                        - Subtract
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Auto-Add Time Rules: Subs & Donations */}
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '14px', marginBottom: '16px' }}>
+                    {/* Sub Auto-Add */}
+                    <div className="setting-group" style={{ background: 'rgba(145, 70, 255, 0.08)', border: '1px solid rgba(145, 70, 255, 0.3)', padding: '14px', borderRadius: '10px', marginBottom: 0 }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
+                        <strong style={{ color: '#c084fc', fontSize: '0.95em' }}>⭐ On Every Sub</strong>
+                        <label className="checkbox-label" style={{ margin: 0, fontSize: '0.82em' }}>
+                          <input
+                            type="checkbox"
+                            checked={settings.countdownAddOnSub ?? true}
+                            onChange={(e) => handleSettingsChange({ countdownAddOnSub: e.target.checked })}
+                            className="checkbox-input"
+                          />
+                          Enabled
+                        </label>
+                      </div>
+
+                      <div style={{ marginBottom: '8px' }}>
+                        <label style={{ display: 'block', fontSize: '0.8em', opacity: 0.8, marginBottom: '4px' }}>
+                          Seconds Added per Sub ({formatAddedTimeText(subSec)})
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          max="86400"
+                          value={subSec}
+                          disabled={settings.countdownAddOnSub === false}
+                          onChange={(e) => handleSettingsChange({ countdownSubSeconds: Math.max(0, parseInt(e.target.value, 10) || 0) })}
+                          className="text-input"
+                          style={{ width: '100%', fontWeight: 'bold' }}
+                        />
+                      </div>
+
+                      <div style={{ display: 'flex', gap: '5px', flexWrap: 'wrap', marginBottom: '6px' }}>
+                        {[
+                          { label: '15s', sec: 15 },
+                          { label: '30s', sec: 30 },
+                          { label: '1m', sec: 60 },
+                          { label: '2m', sec: 120 },
+                          { label: '5m', sec: 300 },
+                          { label: '10m', sec: 600 },
+                        ].map((p) => (
+                          <button
+                            key={p.label}
+                            type="button"
+                            disabled={settings.countdownAddOnSub === false}
+                            className={`btn btn-small ${subSec === p.sec ? 'btn-primary' : 'btn-secondary'}`}
+                            onClick={() => handleSettingsChange({ countdownSubSeconds: p.sec })}
+                            style={{ padding: '3px 8px', fontSize: '0.78em' }}
+                          >
+                            +{p.label}
+                          </button>
+                        ))}
+                      </div>
+                      <p style={{ margin: 0, fontSize: '0.74em', opacity: 0.68 }}>
+                        Gifted subs multiply automatically (e.g. 5 gifted = 5&times;).
+                      </p>
+                    </div>
+
+                    {/* Donation / Bits Auto-Add */}
+                    <div className="setting-group" style={{ background: 'rgba(34, 197, 94, 0.08)', border: '1px solid rgba(34, 197, 94, 0.28)', padding: '14px', borderRadius: '10px', marginBottom: 0 }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
+                        <strong style={{ color: '#4ade80', fontSize: '0.95em' }}>💸 On Donation / Bits</strong>
+                        <label className="checkbox-label" style={{ margin: 0, fontSize: '0.82em' }}>
+                          <input
+                            type="checkbox"
+                            checked={settings.countdownAddOnDonation ?? true}
+                            onChange={(e) => handleSettingsChange({ countdownAddOnDonation: e.target.checked })}
+                            className="checkbox-input"
+                          />
+                          Enabled
+                        </label>
+                      </div>
+
+                      <div style={{ marginBottom: '8px' }}>
+                        <label style={{ display: 'block', fontSize: '0.8em', opacity: 0.8, marginBottom: '4px' }}>Rule Mode</label>
+                        <select
+                          value={settings.countdownDonoRateMode || 'per_dollar'}
+                          disabled={settings.countdownAddOnDonation === false}
+                          onChange={(e) => handleSettingsChange({ countdownDonoRateMode: e.target.value as CountdownDonoRateMode })}
+                          className="text-input"
+                          style={{ width: '100%' }}
+                        >
+                          <option value="per_dollar">Scale per $1 Donated ($5 = 5&times;)</option>
+                          <option value="per_donation">Fixed Time per Donation</option>
+                        </select>
+                      </div>
+
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 96px', gap: '8px', marginBottom: '8px' }}>
+                        <div>
+                          <label style={{ display: 'block', fontSize: '0.78em', opacity: 0.8, marginBottom: '4px' }}>
+                            {settings.countdownDonoRateMode === 'per_donation' ? 'Sec per Dono' : 'Sec per $1'} ({formatAddedTimeText(donoSec)})
+                          </label>
+                          <input
+                            type="number"
+                            min="0"
+                            max="86400"
+                            value={donoSec}
+                            disabled={settings.countdownAddOnDonation === false}
+                            onChange={(e) => handleSettingsChange({ countdownDonoSeconds: Math.max(0, parseInt(e.target.value, 10) || 0) })}
+                            className="text-input"
+                            style={{ width: '100%', fontWeight: 'bold' }}
+                          />
+                        </div>
+                        <div>
+                          <label style={{ display: 'block', fontSize: '0.78em', opacity: 0.8, marginBottom: '4px' }}>Min ($)</label>
+                          <input
+                            type="number"
+                            min="0"
+                            step="0.5"
+                            value={settings.countdownDonoMinAmount ?? 1}
+                            disabled={settings.countdownAddOnDonation === false}
+                            onChange={(e) => handleSettingsChange({ countdownDonoMinAmount: Math.max(0, parseFloat(e.target.value) || 0) })}
+                            className="text-input"
+                            style={{ width: '100%', textAlign: 'center' }}
+                          />
+                        </div>
+                      </div>
+
+                      <div style={{ display: 'flex', gap: '5px', flexWrap: 'wrap' }}>
+                        {[
+                          { label: '15s', sec: 15 },
+                          { label: '30s', sec: 30 },
+                          { label: '1m', sec: 60 },
+                          { label: '2m', sec: 120 },
+                          { label: '5m', sec: 300 },
+                        ].map((p) => (
+                          <button
+                            key={p.label}
+                            type="button"
+                            disabled={settings.countdownAddOnDonation === false}
+                            className={`btn btn-small ${donoSec === p.sec ? 'btn-primary' : 'btn-secondary'}`}
+                            onClick={() => handleSettingsChange({ countdownDonoSeconds: p.sec })}
+                            style={{ padding: '3px 8px', fontSize: '0.78em' }}
+                          >
+                            +{p.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Design Dropdown, Color Accent Dropdown & Position */}
+                  <div className="setting-group" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '14px', marginBottom: '16px' }}>
+                    <div>
+                      <label className="group-label">Countdown Design</label>
+                      <select
+                        value={settings.countdownDesign || 'glass'}
+                        onChange={(e) => handleSettingsChange({ countdownDesign: e.target.value as CountdownDesign })}
+                        className="text-input"
+                        style={{ width: '100%' }}
+                      >
+                        <option value="glass">✨ Frosted Glass Capsule</option>
+                        <option value="neon-cyber">⚡ Cyberpunk Neon HUD</option>
+                        <option value="broadcast-pill">📡 IRL Broadcast Pill</option>
+                        <option value="arcade-retro">👾 Retro Arcade Scoreboard</option>
+                        <option value="tactical-hud">🎯 Tactical HUD Brackets</option>
+                        <option value="minimal-glow">💫 Minimal Floating Glow</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="group-label">Accent Color</label>
+                      <select
+                        value={settings.countdownColor || 'cyan'}
+                        onChange={(e) => handleSettingsChange({ countdownColor: e.target.value as CountdownColor })}
+                        className="text-input"
+                        style={{ width: '100%' }}
+                      >
+                        <option value="cyan">🩵 Cyan Electric</option>
+                        <option value="neon-green">🟢 Neon Green</option>
+                        <option value="cyber-pink">🩷 Cyber Pink</option>
+                        <option value="sunset-gold">🟡 Sunset Gold</option>
+                        <option value="crimson">🔴 Crimson Red</option>
+                        <option value="violet">🟣 Twitch Violet</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="group-label">Screen Anchor Position</label>
+                      <select
+                        value={settings.countdownPosition || 'top-center'}
+                        onChange={(e) => handleSettingsChange({ countdownPosition: e.target.value as CountdownPosition })}
+                        className="text-input"
+                        style={{ width: '100%' }}
+                      >
+                        <option value="top-center">⬆️ Top Center</option>
+                        <option value="top-left">↖️ Top Left</option>
+                        <option value="top-right">↗️ Top Right</option>
+                        <option value="bottom-center">⬇️ Bottom Center</option>
+                        <option value="bottom-left">↙️ Bottom Left</option>
+                        <option value="bottom-right">↘️ Bottom Right</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="group-label">Timer Title Label</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. SUBATHON (blank hides title)"
+                        value={settings.countdownTitle ?? 'SUBATHON'}
+                        onChange={(e) => handleSettingsChange({ countdownTitle: e.target.value })}
+                        className="text-input"
+                        style={{ width: '100%' }}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Card Background + Scale + Position D-Pad */}
+                  <div className="setting-group" style={{ marginBottom: 0 }}>
+                    <div style={{ marginBottom: '12px' }}>
+                      <label className="checkbox-label">
+                        <input
+                          type="checkbox"
+                          checked={settings.countdownShowBackground ?? true}
+                          onChange={(e) => handleSettingsChange({ countdownShowBackground: e.target.checked })}
+                          className="checkbox-input"
+                        />
+                        <span className="checkbox-text">Show Card Background &amp; Border</span>
+                      </label>
+                    </div>
+
+                    <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap', padding: '12px', background: 'rgba(255,255,255,0.05)', borderRadius: '8px' }}>
+                      <div style={{ flex: 1, minWidth: '150px' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
+                          <label style={{ fontSize: '0.85em', opacity: 0.8 }}>Overlay Scale</label>
+                          <span style={{ fontSize: '0.85em' }}>{Math.round((settings.countdownScale || 1) * 100)}%</span>
+                        </div>
+                        <input
+                          type="range"
+                          min="0.3"
+                          max="3.0"
+                          step="0.1"
+                          value={settings.countdownScale || 1}
+                          onChange={(e) => handleSettingsChange({ countdownScale: parseFloat(e.target.value) })}
+                          style={{ width: '100%' }}
+                        />
+                      </div>
+
+                      <div style={{ flex: 1, minWidth: '180px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px' }}>
+                        <label style={{ fontSize: '0.85em', opacity: 0.8, marginBottom: '2px' }}>
+                          Fine Offset ({settings.countdownX || 0}, {settings.countdownY || 0})
+                        </label>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-small"
+                          style={{ padding: '2px 10px', fontSize: '1.2em', lineHeight: 1 }}
+                          onClick={() => handleSettingsChange({ countdownY: (settings.countdownY || 0) - 10 })}
+                        >▲</button>
+                        <div style={{ display: 'flex', gap: '4px' }}>
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-small"
+                            style={{ padding: '2px 10px', fontSize: '1.2em', lineHeight: 1 }}
+                            onClick={() => handleSettingsChange({ countdownX: (settings.countdownX || 0) - 10 })}
+                          >◀</button>
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-small"
+                            style={{ padding: '2px 8px', fontSize: '0.7em', lineHeight: 1 }}
+                            onClick={() => handleSettingsChange({ countdownX: 0, countdownY: 0 })}
+                          >Reset</button>
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-small"
+                            style={{ padding: '2px 10px', fontSize: '1.2em', lineHeight: 1 }}
+                            onClick={() => handleSettingsChange({ countdownX: (settings.countdownX || 0) + 10 })}
+                          >▶</button>
+                        </div>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-small"
+                          style={{ padding: '2px 10px', fontSize: '1.2em', lineHeight: 1 }}
+                          onClick={() => handleSettingsChange({ countdownY: (settings.countdownY || 0) + 10 })}
+                        >▼</button>
+                      </div>
+                    </div>
+                  </div>
+                </>
+              );
+            })()}
           </CollapsibleSection>
 
           {/* Stream Commands & Collab Shoutouts Section */}

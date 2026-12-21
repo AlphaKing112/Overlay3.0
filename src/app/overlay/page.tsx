@@ -88,6 +88,11 @@ const CalorieTracker = dynamic(() => import('@/components/CalorieTracker').then(
   loading: () => null
 });
 
+const CountdownTimer = dynamic(() => import('@/components/CountdownTimer').then(mod => mod.CountdownTimer), {
+  ssr: false,
+  loading: () => null
+});
+
 const DistanceTracker = dynamic(() => import('@/components/DistanceTracker').then(mod => mod.DistanceTracker), {
   ssr: false,
   loading: () => null
@@ -1570,11 +1575,14 @@ function OverlayPage() {
 
         let amount: number | null = null;
         let subCount = 0;
+        let sourceType: 'tip' | 'cheer' | 'sub' = 'tip';
+        let eventUsername = username;
         // Read latest settings from ref — no stale closure risk
         const currentSettings = seSettingsRef.current;
 
         // ── Tip / Donation ─────────────────────────────────────────────
         if (eventType === 'tip' || eventType === 'donation' || eventType.includes('tip')) {
+          sourceType = 'tip';
           if (typeof data.amount === 'number') {
             amount = data.amount;
           } else if (typeof data.amount === 'string') {
@@ -1590,6 +1598,7 @@ function OverlayPage() {
         // ── Cheer / Bits ─────────────────────────────────────────────────
         // Streamers receive $0.01/bit — Twitch takes cut at viewer purchase
         else if (eventType === 'cheer' || eventType.includes('cheer')) {
+          sourceType = 'cheer';
           let bits: number | null = null;
           if (typeof data.amount === 'number') {
             bits = data.amount;
@@ -1725,6 +1734,8 @@ function OverlayPage() {
           OverlayLogger.overlay(`SE Sub: ${alertText} = $${amount} from ${displayUsername}`);
           showDonoToast(displayUsername, alertText, actionText, icon);
           subCount = subMultiplier;
+          sourceType = 'sub';
+          eventUsername = displayUsername;
         }
 
         if (amount !== null && amount > 0) {
@@ -1745,13 +1756,25 @@ function OverlayPage() {
           fetch('/api/record-donation', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ amount, token: freshToken, eventId: dedupKey })
+            body: JSON.stringify({
+              amount,
+              token: freshToken,
+              eventId: dedupKey,
+              username: eventUsername,
+              sourceType,
+              clientDate: new Date().toLocaleDateString('en-CA'),
+            })
           }).then(async res => {
             if (!res.ok) {
               const body = await res.text().catch(() => '(no body)');
               OverlayLogger.error(`record-donation failed HTTP ${res.status}:`, body);
             } else {
               OverlayLogger.overlay(`record-donation OK: $${amount} applied to goals`);
+              const json = await res.json().catch(() => null);
+              if (json?.countdownState) {
+                seSettingsRef.current = { ...seSettingsRef.current, ...json.countdownState };
+                setSettings(prev => ({ ...prev, ...json.countdownState }));
+              }
             }
           }).catch(err => {
             OverlayLogger.error('Failed to reach record-donation API:', err);
@@ -1765,7 +1788,7 @@ function OverlayPage() {
           fetch('/api/record-sub', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ count: subCount, token: freshToken, eventId: dedupKey, clientDate })
+            body: JSON.stringify({ count: subCount, token: freshToken, eventId: dedupKey, clientDate, username: eventUsername })
           }).then(async res => {
             if (!res.ok) {
               const body = await res.text().catch(() => '(no body)');
@@ -1774,18 +1797,21 @@ function OverlayPage() {
               lastSubEventTimeRef.current = Date.now();
               OverlayLogger.overlay(`record-sub OK: ${subCount} sub(s) applied to goals`);
               const json = await res.json().catch(() => null);
-              if (json && typeof json.totalSubCurrent === 'number') {
+              if (json) {
+                const subCountdownPatch = json.countdownState || {};
                 seSettingsRef.current = {
                   ...seSettingsRef.current,
-                  totalSubCurrent: json.totalSubCurrent,
-                  dailySubCurrent: typeof json.dailySubCurrent === 'number' ? json.dailySubCurrent : seSettingsRef.current.dailySubCurrent,
+                  ...(typeof json.totalSubCurrent === 'number' ? { totalSubCurrent: json.totalSubCurrent } : {}),
+                  ...(typeof json.dailySubCurrent === 'number' ? { dailySubCurrent: json.dailySubCurrent } : {}),
                   dailySubLastReset: clientDate,
+                  ...subCountdownPatch,
                 };
                 setSettings(prev => ({
                   ...prev,
-                  totalSubCurrent: json.totalSubCurrent,
-                  dailySubCurrent: typeof json.dailySubCurrent === 'number' ? json.dailySubCurrent : prev.dailySubCurrent,
+                  ...(typeof json.totalSubCurrent === 'number' ? { totalSubCurrent: json.totalSubCurrent } : {}),
+                  ...(typeof json.dailySubCurrent === 'number' ? { dailySubCurrent: json.dailySubCurrent } : {}),
                   dailySubLastReset: clientDate,
+                  ...subCountdownPatch,
                 }));
               }
             }
@@ -6174,6 +6200,23 @@ function OverlayPage() {
             />
           );
         })()}
+
+        <CountdownTimer
+          visible={Boolean(settings.showCountdown)}
+          title={settings.countdownTitle ?? 'SUBATHON'}
+          isRunning={Boolean(settings.countdownIsRunning)}
+          endTimestamp={settings.countdownEndTimestamp ?? null}
+          pausedRemainingMs={settings.countdownPausedRemainingMs}
+          startSeconds={settings.countdownStartSeconds ?? 3600}
+          design={settings.countdownDesign || 'glass'}
+          color={settings.countdownColor || 'cyan'}
+          position={settings.countdownPosition || 'top-center'}
+          showBackground={settings.countdownShowBackground ?? true}
+          scale={settings.countdownScale || 1.0}
+          x={settings.countdownX || 0}
+          y={settings.countdownY || 0}
+          lastAddEvent={settings.countdownLastAddEvent ?? null}
+        />
 
 
         {/* Standalone Minimap Container */}
