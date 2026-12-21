@@ -231,51 +231,79 @@ const MAP_STYLES: Record<string, maplibregl.StyleSpecification> = {
       { id: 'aeroway-line', type: 'line' as const, source: 'ofm', 'source-layer': 'aeroway', minzoom: 11,
         paint: { 'line-color': '#888888', 'line-width': 2 } },
 
-      // Roads - paths/tracks (Only visible when zoomed in very close)
+      // Render buildings below roads so street geometry & intersections stay crisp at all zoom levels
+      { id: 'building', type: 'fill' as const, source: 'ofm', 'source-layer': 'building', minzoom: 13,
+        paint: { 'fill-color': '#b6b3a9', 'fill-outline-color': '#8c897e' } },
+
+      // Roads - paths/tracks
       { id: 'road-path', type: 'line' as const, source: 'ofm', 'source-layer': 'transportation', minzoom: 14,
         filter: ['in', 'class', 'path', 'track', 'footway', 'cycleway'] as any,
         layout: { 'line-join': 'round' as const, 'line-cap': 'round' as const },
-        paint: { 'line-color': '#111111', 'line-width': ['interpolate', ['exponential', 1.5], ['zoom'], 14, 1.2, 16, 2.5, 18, 4.5] as any } },
+        paint: { 'line-color': '#64676e', 'line-dasharray': [2, 1.5], 'line-width': ['interpolate', ['exponential', 1.4], ['zoom'], 14, 1.0, 16, 2.0, 18, 3.6, 20, 5.5] as any } },
 
-      // Roads - service/private drives (Only visible when zoomed in close)
+      // Roads - service/private drives (casing + fill)
+      { id: 'road-service-casing', type: 'line' as const, source: 'ofm', 'source-layer': 'transportation', minzoom: 13,
+        filter: ['==', 'class', 'service'] as any,
+        layout: { 'line-join': 'round' as const, 'line-cap': 'round' as const },
+        paint: { 'line-color': '#181a1e', 'line-width': ['interpolate', ['exponential', 1.4], ['zoom'], 13, 2.0, 16, 5.5, 19, 10.5] as any } },
       { id: 'road-service', type: 'line' as const, source: 'ofm', 'source-layer': 'transportation', minzoom: 13,
         filter: ['==', 'class', 'service'] as any,
         layout: { 'line-join': 'round' as const, 'line-cap': 'round' as const },
-        paint: { 'line-color': '#111111', 'line-width': ['interpolate', ['exponential', 1.5], ['zoom'], 13, 1.5, 15, 3.8, 18, 7.0] as any } },
+        paint: { 'line-color': '#494c54', 'line-width': ['interpolate', ['exponential', 1.4], ['zoom'], 13, 1.0, 16, 3.2, 19, 7.2] as any } },
 
-      // Roads - minor streets / local residential (Only visible at neighborhood zoom 12+)
+      // Roads - minor streets (GTA V black curb + charcoal asphalt)
+      { id: 'road-minor-casing', type: 'line' as const, source: 'ofm', 'source-layer': 'transportation', minzoom: 12,
+        filter: ['in', 'class', 'minor', 'street', 'street_limited', 'residential'] as any,
+        layout: { 'line-join': 'round' as const, 'line-cap': 'round' as const },
+        paint: { 'line-color': '#14161a', 'line-width': ['interpolate', ['exponential', 1.45], ['zoom'], 12, 2.2, 14, 5.0, 16, 10.0, 18, 17.5, 20, 26.0] as any } },
       { id: 'road-minor', type: 'line' as const, source: 'ofm', 'source-layer': 'transportation', minzoom: 12,
         filter: ['in', 'class', 'minor', 'street', 'street_limited', 'residential'] as any,
         layout: { 'line-join': 'round' as const, 'line-cap': 'round' as const },
-        paint: { 'line-color': '#111111', 'line-width': ['interpolate', ['exponential', 1.5], ['zoom'], 12, 1.5, 14, 3.8, 16, 7.5, 18, 13.0] as any } },
+        paint: { 'line-color': '#3f434a', 'line-width': ['interpolate', ['exponential', 1.45], ['zoom'], 12, 1.1, 14, 3.0, 16, 7.0, 18, 13.5, 20, 21.0] as any } },
 
-      // Roads - secondary / tertiary (Visible at city zoom 10+)
+      // Roads - secondary / tertiary
+      { id: 'road-secondary-casing', type: 'line' as const, source: 'ofm', 'source-layer': 'transportation', minzoom: 10,
+        filter: ['in', 'class', 'secondary', 'tertiary'] as any,
+        layout: { 'line-join': 'round' as const, 'line-cap': 'round' as const },
+        paint: { 'line-color': '#101215', 'line-width': ['interpolate', ['exponential', 1.45], ['zoom'], 10, 2.2, 13, 5.2, 16, 12.5, 18, 21.0, 20, 31.0] as any } },
       { id: 'road-secondary', type: 'line' as const, source: 'ofm', 'source-layer': 'transportation', minzoom: 10,
         filter: ['in', 'class', 'secondary', 'tertiary'] as any,
         layout: { 'line-join': 'round' as const, 'line-cap': 'round' as const },
-        paint: { 'line-color': '#111111', 'line-width': ['interpolate', ['exponential', 1.5], ['zoom'], 10, 1.5, 13, 3.8, 16, 9.5, 18, 16.0] as any } },
+        paint: { 'line-color': '#32363c', 'line-width': ['interpolate', ['exponential', 1.45], ['zoom'], 10, 1.2, 13, 3.2, 16, 9.0, 18, 16.5, 20, 25.0] as any } },
 
-      // Roads - primary arteries (Visible at metro zoom 8+)
+      // Roads - primary arteries
+      { id: 'road-primary-casing', type: 'line' as const, source: 'ofm', 'source-layer': 'transportation', minzoom: 8,
+        filter: ['==', 'class', 'primary'] as any,
+        layout: { 'line-join': 'round' as const, 'line-cap': 'round' as const },
+        paint: { 'line-color': '#0b0d10', 'line-width': ['interpolate', ['exponential', 1.45], ['zoom'], 8, 2.0, 11, 4.5, 14, 9.0, 16, 15.5, 18, 25.0, 20, 36.0] as any } },
       { id: 'road-primary', type: 'line' as const, source: 'ofm', 'source-layer': 'transportation', minzoom: 8,
         filter: ['==', 'class', 'primary'] as any,
         layout: { 'line-join': 'round' as const, 'line-cap': 'round' as const },
-        paint: { 'line-color': '#111111', 'line-width': ['interpolate', ['exponential', 1.5], ['zoom'], 8, 1.5, 11, 3.2, 14, 7.0, 16, 12.0, 18, 20.0] as any } },
+        paint: { 'line-color': '#272a30', 'line-width': ['interpolate', ['exponential', 1.45], ['zoom'], 8, 1.0, 11, 2.8, 14, 6.2, 16, 11.5, 18, 19.5, 20, 29.0] as any } },
 
-      // Roads - trunk roads (Visible at regional zoom 6+)
+      // Roads - trunks & motorways
+      { id: 'road-trunk-casing', type: 'line' as const, source: 'ofm', 'source-layer': 'transportation', minzoom: 6,
+        filter: ['==', 'class', 'trunk'] as any,
+        layout: { 'line-join': 'round' as const, 'line-cap': 'round' as const },
+        paint: { 'line-color': '#08090c', 'line-width': ['interpolate', ['exponential', 1.45], ['zoom'], 6, 1.8, 9, 3.8, 13, 9.0, 16, 17.5, 18, 28.0, 20, 40.0] as any } },
       { id: 'road-trunk', type: 'line' as const, source: 'ofm', 'source-layer': 'transportation', minzoom: 6,
         filter: ['==', 'class', 'trunk'] as any,
         layout: { 'line-join': 'round' as const, 'line-cap': 'round' as const },
-        paint: { 'line-color': '#111111', 'line-width': ['interpolate', ['exponential', 1.5], ['zoom'], 6, 1.2, 9, 2.8, 13, 6.5, 16, 14.0, 18, 24.0] as any } },
+        paint: { 'line-color': '#202328', 'line-width': ['interpolate', ['exponential', 1.45], ['zoom'], 6, 1.0, 9, 2.2, 13, 6.0, 16, 13.0, 18, 22.0, 20, 32.0] as any } },
 
-      // Roads - motorways / highways (Visible at country zoom 4+)
+      { id: 'road-motorway-casing', type: 'line' as const, source: 'ofm', 'source-layer': 'transportation', minzoom: 4,
+        filter: ['==', 'class', 'motorway'] as any,
+        layout: { 'line-join': 'round' as const, 'line-cap': 'round' as const },
+        paint: { 'line-color': '#060709', 'line-width': ['interpolate', ['exponential', 1.45], ['zoom'], 4, 1.5, 8, 3.5, 12, 8.5, 16, 19.5, 18, 32.0, 20, 46.0] as any } },
       { id: 'road-motorway', type: 'line' as const, source: 'ofm', 'source-layer': 'transportation', minzoom: 4,
         filter: ['==', 'class', 'motorway'] as any,
         layout: { 'line-join': 'round' as const, 'line-cap': 'round' as const },
-        paint: { 'line-color': '#111111', 'line-width': ['interpolate', ['exponential', 1.5], ['zoom'], 4, 1.0, 8, 2.5, 12, 6.0, 16, 16.0, 18, 28.0] as any } },
+        paint: { 'line-color': '#1c1f24', 'line-width': ['interpolate', ['exponential', 1.45], ['zoom'], 4, 0.9, 8, 2.0, 12, 5.5, 16, 15.0, 18, 25.0, 20, 37.0] as any } },
 
-      // Buildings - light gray fill (Only visible when zoomed in close 13+)
-      { id: 'building', type: 'fill' as const, source: 'ofm', 'source-layer': 'building', minzoom: 13,
-        paint: { 'fill-color': '#c0c0b8', 'fill-outline-color': '#a0a098' } },
+      { id: 'road-motorway-median', type: 'line' as const, source: 'ofm', 'source-layer': 'transportation', minzoom: 12,
+        filter: ['in', 'class', 'motorway', 'trunk'] as any,
+        layout: { 'line-join': 'round' as const, 'line-cap': 'round' as const },
+        paint: { 'line-color': '#8f8459', 'line-width': ['interpolate', ['exponential', 1.3], ['zoom'], 12, 0.8, 16, 1.5, 19, 2.4] as any } },
 
       // ── LABELS ──────────────────────────────────────────────────────────────
 
@@ -284,27 +312,7 @@ const MAP_STYLES: Record<string, maplibregl.StyleSpecification> = {
         filter: ['in', 'class', 'minor', 'service', 'street', 'street_limited'] as any,
         layout: {
           'symbol-placement': 'line' as const,
-          'text-field': ['get', 'name'] as any,
-          'text-font': ['Noto Sans Bold'] as any,
-          'text-size': 10,
-          'text-max-angle': 30,
-          'text-letter-spacing': 0.05,
-          'text-padding': 2,
-          'text-rotation-alignment': 'map' as const,
-          'text-pitch-alignment': 'viewport' as const,
-        } as any,
-        paint: {
-          'text-color': '#ffffff',
-          'text-halo-color': '#000000',
-          'text-halo-width': 2.5,
-        } as any,
-      },
-
-      // Secondary / tertiary road names — White text with black stroke
-      { id: 'label-road-secondary', type: 'symbol' as const, source: 'ofm', 'source-layer': 'transportation_name',
-        filter: ['in', 'class', 'secondary', 'tertiary'] as any,
-        layout: {
-          'symbol-placement': 'line' as const,
+          'symbol-spacing': 95,
           'text-field': ['get', 'name'] as any,
           'text-font': ['Noto Sans Bold'] as any,
           'text-size': 11,
@@ -316,8 +324,30 @@ const MAP_STYLES: Record<string, maplibregl.StyleSpecification> = {
         } as any,
         paint: {
           'text-color': '#ffffff',
-          'text-halo-color': '#000000',
-          'text-halo-width': 2,
+          'text-halo-color': '#111111',
+          'text-halo-width': 2.5,
+        } as any,
+      },
+
+      // Secondary / tertiary road names — White text with black stroke
+      { id: 'label-road-secondary', type: 'symbol' as const, source: 'ofm', 'source-layer': 'transportation_name',
+        filter: ['in', 'class', 'secondary', 'tertiary'] as any,
+        layout: {
+          'symbol-placement': 'line' as const,
+          'symbol-spacing': 100,
+          'text-field': ['get', 'name'] as any,
+          'text-font': ['Noto Sans Bold'] as any,
+          'text-size': 12,
+          'text-max-angle': 30,
+          'text-letter-spacing': 0.05,
+          'text-padding': 2,
+          'text-rotation-alignment': 'map' as const,
+          'text-pitch-alignment': 'viewport' as const,
+        } as any,
+        paint: {
+          'text-color': '#ffffff',
+          'text-halo-color': '#0b0d10',
+          'text-halo-width': 2.5,
         } as any,
       },
 
@@ -326,6 +356,7 @@ const MAP_STYLES: Record<string, maplibregl.StyleSpecification> = {
         filter: ['in', 'class', 'primary', 'trunk', 'motorway'] as any,
         layout: {
           'symbol-placement': 'line' as const,
+          'symbol-spacing': 110,
           'text-field': ['get', 'name'] as any,
           'text-font': ['Noto Sans Bold'] as any,
           'text-size': 13,
@@ -336,9 +367,9 @@ const MAP_STYLES: Record<string, maplibregl.StyleSpecification> = {
           'text-pitch-alignment': 'viewport' as const,
         } as any,
         paint: {
-          'text-color': '#ffffff',
-          'text-halo-color': '#000000',
-          'text-halo-width': 2.5,
+          'text-color': '#fef3c7',
+          'text-halo-color': '#0b0d10',
+          'text-halo-width': 2.8,
         } as any,
       },
     ]

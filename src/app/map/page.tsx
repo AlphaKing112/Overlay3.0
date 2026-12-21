@@ -113,6 +113,7 @@ const MAP_STYLES: Record<string, maplibregl.StyleSpecification> = {
         filter: ['in', 'class', 'primary', 'trunk', 'motorway'] as any,
         layout: {
           'symbol-placement': 'line' as const,
+          'symbol-spacing': 110,
           'text-field': ['get', 'name'] as any,
           'text-font': ['Noto Sans Bold'] as any,
           'text-size': 13,
@@ -146,7 +147,7 @@ const MAP_STYLES: Record<string, maplibregl.StyleSpecification> = {
     ]
   } as any,
 
-  // GTA 5 Authentic Color Palette Style
+  // GTA 5 Authentic Radar / Urban Style (cased asphalt streets, buildings below roads, high-zoom detail)
   gta5: {
     version: 8 as const,
     glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
@@ -157,54 +158,49 @@ const MAP_STYLES: Record<string, maplibregl.StyleSpecification> = {
       }
     },
     layers: [
-      { id: 'bg', type: 'background' as const, paint: { 'background-color': '#d8d8d2' } },
-      { id: 'lc-rock', type: 'fill' as const, source: 'ofm', 'source-layer': 'landcover', filter: ['in', 'class', 'rock', 'bare_rock', 'scree'] as any, paint: { 'fill-color': '#7a7a7a' } },
-      { id: 'lc-wood', type: 'fill' as const, source: 'ofm', 'source-layer': 'landcover', filter: ['in', 'class', 'wood', 'forest'] as any, paint: { 'fill-color': '#3a6830' } },
-      { id: 'lc-grass', type: 'fill' as const, source: 'ofm', 'source-layer': 'landcover', filter: ['in', 'class', 'grass', 'meadow', 'wetland', 'crop'] as any, paint: { 'fill-color': '#5c9248' } },
-      { id: 'lc-scrub', type: 'fill' as const, source: 'ofm', 'source-layer': 'landcover', filter: ['in', 'class', 'scrub', 'shrub'] as any, paint: { 'fill-color': '#6a8e52' } },
-      { id: 'lc-sand', type: 'fill' as const, source: 'ofm', 'source-layer': 'landcover', filter: ['in', 'class', 'sand', 'beach'] as any, paint: { 'fill-color': '#c8a84b' } },
-      { id: 'water', type: 'fill' as const, source: 'ofm', 'source-layer': 'water', paint: { 'fill-color': '#527a99', 'fill-antialias': true } },
-      { id: 'waterway', type: 'line' as const, source: 'ofm', 'source-layer': 'waterway', paint: { 'line-color': '#527a99', 'line-width': 1.5 } },
-      { id: 'lu-farm', type: 'fill' as const, source: 'ofm', 'source-layer': 'landuse', filter: ['in', 'class', 'farmland', 'farmyard', 'agriculture'] as any, paint: { 'fill-color': '#7a9e5e' } },
-      { id: 'lu-military', type: 'fill' as const, source: 'ofm', 'source-layer': 'landuse', filter: ['==', 'class', 'military'] as any, paint: { 'fill-color': '#8a8870' } },
-      { id: 'lu-cemetery', type: 'fill' as const, source: 'ofm', 'source-layer': 'landuse', filter: ['==', 'class', 'cemetery'] as any, paint: { 'fill-color': '#628050' } },
-      { id: 'lu-residential', type: 'fill' as const, source: 'ofm', 'source-layer': 'landuse', filter: ['in', 'class', 'residential', 'commercial', 'industrial', 'retail', 'hospital', 'school', 'university', 'neighbourhood', 'suburb'] as any, paint: { 'fill-color': '#d8d8d2' } },
-      { id: 'park', type: 'fill' as const, source: 'ofm', 'source-layer': 'park', paint: { 'fill-color': '#5c9248' } },
-      { id: 'aeroway-fill', type: 'fill' as const, source: 'ofm', 'source-layer': 'aeroway', minzoom: 11, filter: ['in', 'class', 'runway', 'taxiway'] as any, paint: { 'fill-color': '#888888' } },
-      { id: 'aeroway-line', type: 'line' as const, source: 'ofm', 'source-layer': 'aeroway', minzoom: 11, paint: { 'line-color': '#888888', 'line-width': 2 } },
-      { id: 'road-path', type: 'line' as const, source: 'ofm', 'source-layer': 'transportation', minzoom: 14, filter: ['in', 'class', 'path', 'track', 'footway', 'cycleway'] as any, layout: { 'line-join': 'round' as const, 'line-cap': 'round' as const }, paint: { 'line-color': '#111111', 'line-width': ['interpolate', ['exponential', 1.5], ['zoom'], 14, 1.2, 16, 2.5, 18, 4.5] as any } },
-      { id: 'road-service', type: 'line' as const, source: 'ofm', 'source-layer': 'transportation', minzoom: 13, filter: ['==', 'class', 'service'] as any, layout: { 'line-join': 'round' as const, 'line-cap': 'round' as const }, paint: { 'line-color': '#111111', 'line-width': ['interpolate', ['exponential', 1.5], ['zoom'], 13, 1.5, 15, 3.8, 18, 7.0] as any } },
-      { id: 'road-minor', type: 'line' as const, source: 'ofm', 'source-layer': 'transportation', minzoom: 12, filter: ['in', 'class', 'minor', 'street', 'street_limited', 'residential'] as any, layout: { 'line-join': 'round' as const, 'line-cap': 'round' as const }, paint: { 'line-color': '#111111', 'line-width': ['interpolate', ['exponential', 1.5], ['zoom'], 12, 1.5, 14, 3.8, 16, 7.5, 18, 13.0] as any } },
-      { id: 'road-secondary', type: 'line' as const, source: 'ofm', 'source-layer': 'transportation', minzoom: 10, filter: ['in', 'class', 'secondary', 'tertiary'] as any, layout: { 'line-join': 'round' as const, 'line-cap': 'round' as const }, paint: { 'line-color': '#111111', 'line-width': ['interpolate', ['exponential', 1.5], ['zoom'], 10, 1.5, 13, 3.8, 16, 9.5, 18, 16.0] as any } },
-      { id: 'road-primary', type: 'line' as const, source: 'ofm', 'source-layer': 'transportation', minzoom: 8, filter: ['==', 'class', 'primary'] as any, layout: { 'line-join': 'round' as const, 'line-cap': 'round' as const }, paint: { 'line-color': '#111111', 'line-width': ['interpolate', ['exponential', 1.5], ['zoom'], 8, 1.5, 11, 3.2, 14, 7.0, 16, 12.0, 18, 20.0] as any } },
-      { id: 'road-trunk', type: 'line' as const, source: 'ofm', 'source-layer': 'transportation', minzoom: 6, filter: ['==', 'class', 'trunk'] as any, layout: { 'line-join': 'round' as const, 'line-cap': 'round' as const }, paint: { 'line-color': '#111111', 'line-width': ['interpolate', ['exponential', 1.5], ['zoom'], 6, 1.2, 9, 2.8, 13, 6.5, 16, 14.0, 18, 24.0] as any } },
-      { id: 'road-motorway', type: 'line' as const, source: 'ofm', 'source-layer': 'transportation', minzoom: 4, filter: ['==', 'class', 'motorway'] as any, layout: { 'line-join': 'round' as const, 'line-cap': 'round' as const }, paint: { 'line-color': '#111111', 'line-width': ['interpolate', ['exponential', 1.5], ['zoom'], 4, 1.0, 8, 2.5, 12, 6.0, 16, 16.0, 18, 28.0] as any } },
-      { id: 'building', type: 'fill' as const, source: 'ofm', 'source-layer': 'building', minzoom: 13, paint: { 'fill-color': '#c0c0b8', 'fill-outline-color': '#a0a098' } },
+      { id: 'bg', type: 'background' as const, paint: { 'background-color': '#d6d4cb' } },
+      { id: 'lc-rock', type: 'fill' as const, source: 'ofm', 'source-layer': 'landcover', filter: ['in', 'class', 'rock', 'bare_rock', 'scree'] as any, paint: { 'fill-color': '#858580' } },
+      { id: 'lc-wood', type: 'fill' as const, source: 'ofm', 'source-layer': 'landcover', filter: ['in', 'class', 'wood', 'forest'] as any, paint: { 'fill-color': '#3f6e36' } },
+      { id: 'lc-grass', type: 'fill' as const, source: 'ofm', 'source-layer': 'landcover', filter: ['in', 'class', 'grass', 'meadow', 'wetland', 'crop'] as any, paint: { 'fill-color': '#5d9349' } },
+      { id: 'lc-scrub', type: 'fill' as const, source: 'ofm', 'source-layer': 'landcover', filter: ['in', 'class', 'scrub', 'shrub'] as any, paint: { 'fill-color': '#6c9053' } },
+      { id: 'lc-sand', type: 'fill' as const, source: 'ofm', 'source-layer': 'landcover', filter: ['in', 'class', 'sand', 'beach'] as any, paint: { 'fill-color': '#c9ac58' } },
+      { id: 'water', type: 'fill' as const, source: 'ofm', 'source-layer': 'water', paint: { 'fill-color': '#49789e', 'fill-antialias': true } },
+      { id: 'waterway', type: 'line' as const, source: 'ofm', 'source-layer': 'waterway', paint: { 'line-color': '#49789e', 'line-width': 2 } },
+      { id: 'lu-farm', type: 'fill' as const, source: 'ofm', 'source-layer': 'landuse', filter: ['in', 'class', 'farmland', 'farmyard', 'agriculture'] as any, paint: { 'fill-color': '#789d5d' } },
+      { id: 'lu-military', type: 'fill' as const, source: 'ofm', 'source-layer': 'landuse', filter: ['==', 'class', 'military'] as any, paint: { 'fill-color': '#8a8874' } },
+      { id: 'lu-cemetery', type: 'fill' as const, source: 'ofm', 'source-layer': 'landuse', filter: ['==', 'class', 'cemetery'] as any, paint: { 'fill-color': '#618250' } },
+      { id: 'lu-residential', type: 'fill' as const, source: 'ofm', 'source-layer': 'landuse', filter: ['in', 'class', 'residential', 'commercial', 'industrial', 'retail', 'hospital', 'school', 'university', 'neighbourhood', 'suburb'] as any, paint: { 'fill-color': '#d2cfc5' } },
+      { id: 'park', type: 'fill' as const, source: 'ofm', 'source-layer': 'park', paint: { 'fill-color': '#5a9147' } },
+      { id: 'aeroway-fill', type: 'fill' as const, source: 'ofm', 'source-layer': 'aeroway', minzoom: 11, filter: ['in', 'class', 'runway', 'taxiway'] as any, paint: { 'fill-color': '#7d8085' } },
+      { id: 'aeroway-line', type: 'line' as const, source: 'ofm', 'source-layer': 'aeroway', minzoom: 11, paint: { 'line-color': '#686b70', 'line-width': 2 } },
+      // Render buildings below roads so street geometry & intersections stay crisp at all zoom levels
+      { id: 'building', type: 'fill' as const, source: 'ofm', 'source-layer': 'building', minzoom: 13, paint: { 'fill-color': '#b6b3a9', 'fill-outline-color': '#8c897e' } },
+      // Pedestrian / footway paths
+      { id: 'road-path', type: 'line' as const, source: 'ofm', 'source-layer': 'transportation', minzoom: 14, filter: ['in', 'class', 'path', 'track', 'footway', 'cycleway'] as any, layout: { 'line-join': 'round' as const, 'line-cap': 'round' as const }, paint: { 'line-color': '#64676e', 'line-dasharray': [2, 1.5], 'line-width': ['interpolate', ['exponential', 1.4], ['zoom'], 14, 1.0, 16, 2.0, 18, 3.6, 20, 5.5] as any } },
+      // Service roads: dark casing + slate fill
+      { id: 'road-service-casing', type: 'line' as const, source: 'ofm', 'source-layer': 'transportation', minzoom: 13, filter: ['==', 'class', 'service'] as any, layout: { 'line-join': 'round' as const, 'line-cap': 'round' as const }, paint: { 'line-color': '#181a1e', 'line-width': ['interpolate', ['exponential', 1.4], ['zoom'], 13, 2.0, 16, 5.5, 19, 10.5] as any } },
+      { id: 'road-service', type: 'line' as const, source: 'ofm', 'source-layer': 'transportation', minzoom: 13, filter: ['==', 'class', 'service'] as any, layout: { 'line-join': 'round' as const, 'line-cap': 'round' as const }, paint: { 'line-color': '#494c54', 'line-width': ['interpolate', ['exponential', 1.4], ['zoom'], 13, 1.0, 16, 3.2, 19, 7.2] as any } },
+      // Minor / local streets: crisp GTA V black curb + charcoal asphalt
+      { id: 'road-minor-casing', type: 'line' as const, source: 'ofm', 'source-layer': 'transportation', minzoom: 12, filter: ['in', 'class', 'minor', 'street', 'street_limited', 'residential'] as any, layout: { 'line-join': 'round' as const, 'line-cap': 'round' as const }, paint: { 'line-color': '#14161a', 'line-width': ['interpolate', ['exponential', 1.45], ['zoom'], 12, 2.2, 14, 5.0, 16, 10.0, 18, 17.5, 20, 26.0] as any } },
+      { id: 'road-minor', type: 'line' as const, source: 'ofm', 'source-layer': 'transportation', minzoom: 12, filter: ['in', 'class', 'minor', 'street', 'street_limited', 'residential'] as any, layout: { 'line-join': 'round' as const, 'line-cap': 'round' as const }, paint: { 'line-color': '#3f434a', 'line-width': ['interpolate', ['exponential', 1.45], ['zoom'], 12, 1.1, 14, 3.0, 16, 7.0, 18, 13.5, 20, 21.0] as any } },
+      // Secondary / avenues
+      { id: 'road-secondary-casing', type: 'line' as const, source: 'ofm', 'source-layer': 'transportation', minzoom: 10, filter: ['in', 'class', 'secondary', 'tertiary'] as any, layout: { 'line-join': 'round' as const, 'line-cap': 'round' as const }, paint: { 'line-color': '#101215', 'line-width': ['interpolate', ['exponential', 1.45], ['zoom'], 10, 2.2, 13, 5.2, 16, 12.5, 18, 21.0, 20, 31.0] as any } },
+      { id: 'road-secondary', type: 'line' as const, source: 'ofm', 'source-layer': 'transportation', minzoom: 10, filter: ['in', 'class', 'secondary', 'tertiary'] as any, layout: { 'line-join': 'round' as const, 'line-cap': 'round' as const }, paint: { 'line-color': '#32363c', 'line-width': ['interpolate', ['exponential', 1.45], ['zoom'], 10, 1.2, 13, 3.2, 16, 9.0, 18, 16.5, 20, 25.0] as any } },
+      // Primary arteries
+      { id: 'road-primary-casing', type: 'line' as const, source: 'ofm', 'source-layer': 'transportation', minzoom: 8, filter: ['==', 'class', 'primary'] as any, layout: { 'line-join': 'round' as const, 'line-cap': 'round' as const }, paint: { 'line-color': '#0b0d10', 'line-width': ['interpolate', ['exponential', 1.45], ['zoom'], 8, 2.0, 11, 4.5, 14, 9.0, 16, 15.5, 18, 25.0, 20, 36.0] as any } },
+      { id: 'road-primary', type: 'line' as const, source: 'ofm', 'source-layer': 'transportation', minzoom: 8, filter: ['==', 'class', 'primary'] as any, layout: { 'line-join': 'round' as const, 'line-cap': 'round' as const }, paint: { 'line-color': '#272a30', 'line-width': ['interpolate', ['exponential', 1.45], ['zoom'], 8, 1.0, 11, 2.8, 14, 6.2, 16, 11.5, 18, 19.5, 20, 29.0] as any } },
+      // Trunks & Motorways (highways with subtle warm median stripe)
+      { id: 'road-trunk-casing', type: 'line' as const, source: 'ofm', 'source-layer': 'transportation', minzoom: 6, filter: ['==', 'class', 'trunk'] as any, layout: { 'line-join': 'round' as const, 'line-cap': 'round' as const }, paint: { 'line-color': '#08090c', 'line-width': ['interpolate', ['exponential', 1.45], ['zoom'], 6, 1.8, 9, 3.8, 13, 9.0, 16, 17.5, 18, 28.0, 20, 40.0] as any } },
+      { id: 'road-trunk', type: 'line' as const, source: 'ofm', 'source-layer': 'transportation', minzoom: 6, filter: ['==', 'class', 'trunk'] as any, layout: { 'line-join': 'round' as const, 'line-cap': 'round' as const }, paint: { 'line-color': '#202328', 'line-width': ['interpolate', ['exponential', 1.45], ['zoom'], 6, 1.0, 9, 2.2, 13, 6.0, 16, 13.0, 18, 22.0, 20, 32.0] as any } },
+      { id: 'road-motorway-casing', type: 'line' as const, source: 'ofm', 'source-layer': 'transportation', minzoom: 4, filter: ['==', 'class', 'motorway'] as any, layout: { 'line-join': 'round' as const, 'line-cap': 'round' as const }, paint: { 'line-color': '#060709', 'line-width': ['interpolate', ['exponential', 1.45], ['zoom'], 4, 1.5, 8, 3.5, 12, 8.5, 16, 19.5, 18, 32.0, 20, 46.0] as any } },
+      { id: 'road-motorway', type: 'line' as const, source: 'ofm', 'source-layer': 'transportation', minzoom: 4, filter: ['==', 'class', 'motorway'] as any, layout: { 'line-join': 'round' as const, 'line-cap': 'round' as const }, paint: { 'line-color': '#1c1f24', 'line-width': ['interpolate', ['exponential', 1.45], ['zoom'], 4, 0.9, 8, 2.0, 12, 5.5, 16, 15.0, 18, 25.0, 20, 37.0] as any } },
+      { id: 'road-motorway-median', type: 'line' as const, source: 'ofm', 'source-layer': 'transportation', minzoom: 12, filter: ['in', 'class', 'motorway', 'trunk'] as any, layout: { 'line-join': 'round' as const, 'line-cap': 'round' as const }, paint: { 'line-color': '#8f8459', 'line-width': ['interpolate', ['exponential', 1.3], ['zoom'], 12, 0.8, 16, 1.5, 19, 2.4] as any } },
       {
         id: 'label-road-minor', type: 'symbol' as const, source: 'ofm', 'source-layer': 'transportation_name',
         filter: ['in', 'class', 'minor', 'service', 'street', 'street_limited'] as any,
         layout: {
           'symbol-placement': 'line' as const,
-          'text-field': ['get', 'name'] as any,
-          'text-font': ['Noto Sans Bold'] as any,
-          'text-size': 10,
-          'text-max-angle': 30,
-          'text-letter-spacing': 0.05,
-          'text-padding': 2,
-          'text-rotation-alignment': 'map' as const,
-          'text-pitch-alignment': 'viewport' as const,
-        } as any,
-        paint: {
-          'text-color': '#ffffff',
-          'text-halo-color': '#000000',
-          'text-halo-width': 2.5,
-        } as any,
-      },
-      {
-        id: 'label-road-secondary', type: 'symbol' as const, source: 'ofm', 'source-layer': 'transportation_name',
-        filter: ['in', 'class', 'secondary', 'tertiary'] as any,
-        layout: {
-          'symbol-placement': 'line' as const,
+          'symbol-spacing': 95,
           'text-field': ['get', 'name'] as any,
           'text-font': ['Noto Sans Bold'] as any,
           'text-size': 11,
@@ -216,8 +212,29 @@ const MAP_STYLES: Record<string, maplibregl.StyleSpecification> = {
         } as any,
         paint: {
           'text-color': '#ffffff',
-          'text-halo-color': '#000000',
-          'text-halo-width': 2,
+          'text-halo-color': '#111111',
+          'text-halo-width': 2.5,
+        } as any,
+      },
+      {
+        id: 'label-road-secondary', type: 'symbol' as const, source: 'ofm', 'source-layer': 'transportation_name',
+        filter: ['in', 'class', 'secondary', 'tertiary'] as any,
+        layout: {
+          'symbol-placement': 'line' as const,
+          'symbol-spacing': 100,
+          'text-field': ['get', 'name'] as any,
+          'text-font': ['Noto Sans Bold'] as any,
+          'text-size': 12,
+          'text-max-angle': 30,
+          'text-letter-spacing': 0.05,
+          'text-padding': 2,
+          'text-rotation-alignment': 'map' as const,
+          'text-pitch-alignment': 'viewport' as const,
+        } as any,
+        paint: {
+          'text-color': '#ffffff',
+          'text-halo-color': '#0b0d10',
+          'text-halo-width': 2.5,
         } as any,
       },
       {
@@ -225,6 +242,7 @@ const MAP_STYLES: Record<string, maplibregl.StyleSpecification> = {
         filter: ['in', 'class', 'primary', 'trunk', 'motorway'] as any,
         layout: {
           'symbol-placement': 'line' as const,
+          'symbol-spacing': 110,
           'text-field': ['get', 'name'] as any,
           'text-font': ['Noto Sans Bold'] as any,
           'text-size': 13,
@@ -235,9 +253,24 @@ const MAP_STYLES: Record<string, maplibregl.StyleSpecification> = {
           'text-pitch-alignment': 'viewport' as const,
         } as any,
         paint: {
+          'text-color': '#fef3c7',
+          'text-halo-color': '#0b0d10',
+          'text-halo-width': 2.8,
+        } as any,
+      },
+      {
+        id: 'label-places', type: 'symbol' as const, source: 'ofm', 'source-layer': 'place',
+        filter: ['in', 'class', 'city', 'town', 'village', 'suburb', 'neighbourhood'] as any,
+        layout: {
+          'text-field': ['get', 'name'] as any,
+          'text-font': ['Noto Sans Bold'] as any,
+          'text-size': 13,
+          'text-letter-spacing': 0.08,
+        } as any,
+        paint: {
           'text-color': '#ffffff',
-          'text-halo-color': '#000000',
-          'text-halo-width': 2.5,
+          'text-halo-color': '#0b0d10',
+          'text-halo-width': 2.8,
         } as any,
       },
     ]
@@ -1075,12 +1108,12 @@ function FullMapContent() {
           .wrapper-vertical .map-viewport-container.vertical-mode {
             position: relative;
             inset: auto;
-            width: calc(100vh * (9 / 16));
-            height: 100vh;
-            max-width: 100vw;
-            border: 1px solid rgba(56, 189, 248, 0.3);
-            box-shadow: 0 0 50px rgba(0, 0, 0, 0.9), 0 0 20px rgba(56, 189, 248, 0.2);
-            border-radius: 18px;
+            width: calc((100vh - 28px) * (9 / 16));
+            height: calc(100vh - 28px);
+            max-width: 96vw;
+            border: 1px solid rgba(56, 189, 248, 0.35);
+            box-shadow: 0 0 60px rgba(0, 0, 0, 0.92), 0 0 24px rgba(56, 189, 248, 0.18);
+            border-radius: 20px;
           }
         }
 
@@ -1342,24 +1375,49 @@ function FullMapContent() {
           border-radius: 10px;
         }
 
-        /* Bottom Floating Bar (Auto-hides on inactivity / mouse leave) */
+        /* Bottom Floating Bar (Scoped inside .map-viewport-container so it never bleeds outside vertical 9:16 frames) */
         .bottom-dock {
-          position: fixed;
-          bottom: 24px;
+          position: absolute;
+          bottom: 14px;
           left: 50%;
-          transform: translateX(-50%) translateY(28px) scale(0.95);
+          transform: translateX(-50%) translateY(24px) scale(0.96);
           opacity: 0;
           pointer-events: none;
           display: flex;
           align-items: center;
-          gap: 8px;
+          gap: 6px;
           z-index: 100;
-          padding: 6px 12px;
-          border-radius: 40px;
-          max-width: 95vw;
+          padding: 7px 10px;
+          border-radius: 22px;
+          width: max-content;
+          max-width: calc(100% - 20px);
           flex-wrap: wrap;
           justify-content: center;
-          transition: opacity 0.35s cubic-bezier(0.16, 1, 0.3, 1), transform 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+          transition: opacity 0.3s cubic-bezier(0.16, 1, 0.3, 1), transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+
+        .vertical-mode .bottom-dock {
+          border-radius: 16px;
+          padding: 7px 9px;
+          gap: 5px;
+          bottom: 12px;
+        }
+
+        .vertical-mode .dock-btn {
+          padding: 6px 9px;
+          font-size: 0.74rem;
+        }
+
+        .vertical-mode .dock-select-group {
+          padding: 3px 8px;
+        }
+
+        .vertical-mode .dock-select {
+          font-size: 0.74rem;
+        }
+
+        .vertical-mode .dock-divider {
+          display: none;
         }
 
         /* Visible when mouse is moving or hovering */
@@ -1373,11 +1431,11 @@ function FullMapContent() {
 
         /* Bottom hover trigger zone */
         .bottom-dock-trigger-zone {
-          position: fixed;
+          position: absolute;
           bottom: 0;
           left: 0;
-          width: 100vw;
-          height: 100px;
+          width: 100%;
+          height: 92px;
           z-index: 99;
           pointer-events: auto;
         }
@@ -1612,6 +1670,116 @@ function FullMapContent() {
             )}
           </div>
         )}
+
+        {/* Bottom Interactive Controls & Format Dropdown (Contained inside map canvas) */}
+        {showControls && (
+          <>
+            <div
+              className="bottom-dock-trigger-zone"
+              onMouseEnter={() => setIsDockHovered(true)}
+              onMouseMove={() => setMouseActive(true)}
+            />
+            <div
+              className={`hud-card bottom-dock ${isDockOpen ? 'dock-visible' : ''}`}
+              onMouseEnter={() => setIsDockHovered(true)}
+              onMouseLeave={() => setIsDockHovered(false)}
+            >
+              {/* Aspect Ratio / Resolution Selector Dropdown */}
+              <div className="dock-select-group" title="Switch Map Format between 1080p, 720p, Vertical 1080x1920, Vertical 720x1280, or Auto Fill">
+                <span className="dock-select-label">📺 Format:</span>
+                <select
+                  className="dock-select"
+                  value={aspectRatio}
+                  onChange={(e) => setAspectRatio(e.target.value as '1080p' | '720p' | '1080x1920' | '720x1280' | 'fill')}
+                >
+                  <option value="1080p">🖥️ 1080p (1920x1080)</option>
+                  <option value="720p">📺 720p (1280x720)</option>
+                  <option value="1080x1920">📱 1080x1920 (9:16)</option>
+                  <option value="720x1280">📱 720x1280 (9:16)</option>
+                  <option value="fill">📐 Fill Window</option>
+                </select>
+              </div>
+
+              <div className="dock-divider" style={{ width: '1px', height: '20px', background: 'rgba(255,255,255,0.15)', margin: '0 2px' }} />
+
+              {/* Style Switches */}
+              <button
+                className={`dock-btn ${activeStyle === 'gta5' ? 'active' : ''}`}
+                onClick={() => setActiveStyle('gta5')}
+                title="GTA V Authentic Vector Map"
+              >
+                🎮 GTA 5
+              </button>
+              <button
+                className={`dock-btn ${activeStyle === 'dark' ? 'active' : ''}`}
+                onClick={() => setActiveStyle('dark')}
+                title="Dark Midnight Vector Map"
+              >
+                🌙 Dark
+              </button>
+
+              {/* 2D / 3D Pitch Toggle */}
+              <button
+                className={`dock-btn ${currentPitch > 0 ? 'active' : ''}`}
+                onClick={() => setCurrentPitch(p => (p === 0 ? 45 : 0))}
+                title="Toggle 2D / 3D Map Tilt"
+              >
+                {currentPitch > 0 ? '📐 3D' : '🗺️ 2D'}
+              </button>
+
+              {/* Zoom In / Zoom Out + Reset Neighborhood Zoom */}
+              <div className="dock-zoom-group" title="Adjust Map Zoom Level (1x to 20x)">
+                <button
+                  className="dock-btn-icon"
+                  onClick={() => setCurrentZoom(z => Math.max(1, Math.round((z - 1) * 2) / 2))}
+                  title="Zoom Out"
+                >
+                  ➖
+                </button>
+                <button
+                  type="button"
+                  className="dock-zoom-label"
+                  style={{ background: 'transparent', border: 'none', cursor: 'pointer' }}
+                  onClick={() => setCurrentZoom(15)}
+                  title="Click to reset to Street Level (15.0x)"
+                >
+                  🔍 {currentZoom.toFixed(1)}x
+                </button>
+                <button
+                  className="dock-btn-icon"
+                  onClick={() => setCurrentZoom(z => Math.min(20, Math.round((z + 1) * 2) / 2))}
+                  title="Zoom In"
+                >
+                  ➕
+                </button>
+              </div>
+
+              {/* Recenter on GPS / Start */}
+              <button
+                className="dock-btn"
+                onClick={() => {
+                  const targetLat = coords[0] !== 0 ? coords[0] : (settings.startLat || 35.6812);
+                  const targetLon = coords[1] !== 0 ? coords[1] : (settings.startLon || 139.7671);
+                  setIsFollowing(true);
+                  mapRef.current?.easeTo({ center: [targetLon, targetLat], zoom: currentZoom, pitch: currentPitch, duration: 500 });
+                }}
+                title="Recenter map on active location"
+              >
+                🎯 Center
+              </button>
+
+              {/* Copy OBS Link */}
+              <button
+                className="dock-btn"
+                onClick={copyMapLink}
+                style={{ background: 'rgba(16, 185, 129, 0.25)', borderColor: 'rgba(16, 185, 129, 0.5)', color: '#34d399' }}
+                title="Copy OBS Browser Source URL"
+              >
+                📋 Copy OBS Link
+              </button>
+            </div>
+          </>
+        )}
       </div>
 
       {/* Toast Confirmation */}
@@ -1619,102 +1787,6 @@ function FullMapContent() {
         <div className="toast-popup">
           {toastMessage}
         </div>
-      )}
-
-      {/* Bottom Interactive Controls & Format Dropdown (Auto-hides on idle / no mouse) */}
-      {showControls && (
-        <>
-          <div
-            className="bottom-dock-trigger-zone"
-            onMouseEnter={() => setIsDockHovered(true)}
-            onMouseMove={() => setMouseActive(true)}
-          />
-          <div
-            className={`hud-card bottom-dock ${isDockOpen ? 'dock-visible' : ''}`}
-            onMouseEnter={() => setIsDockHovered(true)}
-            onMouseLeave={() => setIsDockHovered(false)}
-          >
-            {/* Aspect Ratio / Resolution Selector Dropdown */}
-            <div className="dock-select-group" title="Switch Map Format between 1080p, 720p, Vertical 1080x1920, Vertical 720x1280, or Auto Fill">
-              <span className="dock-select-label">📺 Format:</span>
-              <select
-                className="dock-select"
-                value={aspectRatio}
-                onChange={(e) => setAspectRatio(e.target.value as '1080p' | '720p' | '1080x1920' | '720x1280' | 'fill')}
-              >
-                <option value="1080p">🖥️ 1080p Horizontal (1920x1080)</option>
-                <option value="720p">📺 720p Horizontal (1280x720)</option>
-                <option value="1080x1920">📱 1080x1920 Vertical (9:16)</option>
-                <option value="720x1280">📱 720x1280 Vertical (9:16)</option>
-                <option value="fill">📐 Auto-Fill Window (100%)</option>
-              </select>
-            </div>
-
-            <div style={{ width: '1px', height: '20px', background: 'rgba(255,255,255,0.15)', margin: '0 2px' }} />
-
-            {/* Style Switches */}
-            <button
-              className={`dock-btn ${activeStyle === 'gta5' ? 'active' : ''}`}
-              onClick={() => setActiveStyle('gta5')}
-              title="GTA V Authentic Vector Map"
-            >
-              🎮 GTA 5
-            </button>
-            <button
-              className={`dock-btn ${activeStyle === 'dark' ? 'active' : ''}`}
-              onClick={() => setActiveStyle('dark')}
-              title="Dark Midnight Vector Map"
-            >
-              🌙 Dark
-            </button>
-
-            <div style={{ width: '1px', height: '20px', background: 'rgba(255,255,255,0.15)', margin: '0 2px' }} />
-
-            {/* 2D / 3D Pitch Toggle */}
-            <button
-              className={`dock-btn ${currentPitch > 0 ? 'active' : ''}`}
-              onClick={() => setCurrentPitch(p => (p === 0 ? 45 : 0))}
-              title="Toggle 2D / 3D Map Tilt"
-            >
-              {currentPitch > 0 ? '📐 3D' : '🗺️ 2D'}
-            </button>
-
-            <div style={{ width: '1px', height: '20px', background: 'rgba(255,255,255,0.15)', margin: '0 2px' }} />
-
-            {/* Zoom In / Zoom Out Controls */}
-            <div className="dock-zoom-group" title="Adjust Map Zoom Level (1x to 20x)">
-              <button
-                className="dock-btn-icon"
-                onClick={() => setCurrentZoom(z => Math.max(1, Math.round((z - 1) * 2) / 2))}
-                title="Zoom Out (➖)"
-              >
-                ➖
-              </button>
-              <span className="dock-zoom-label" title={`Current Zoom: ${currentZoom.toFixed(1)}x`}>
-                🔍 {currentZoom.toFixed(1)}x
-              </span>
-              <button
-                className="dock-btn-icon"
-                onClick={() => setCurrentZoom(z => Math.min(20, Math.round((z + 1) * 2) / 2))}
-                title="Zoom In (➕)"
-              >
-                ➕
-              </button>
-            </div>
-
-            <div style={{ width: '1px', height: '20px', background: 'rgba(255,255,255,0.15)', margin: '0 2px' }} />
-
-            {/* Copy OBS Link */}
-            <button
-              className="dock-btn"
-              onClick={copyMapLink}
-              style={{ background: 'rgba(16, 185, 129, 0.25)', borderColor: 'rgba(16, 185, 129, 0.5)', color: '#34d399' }}
-              title={`Copy OBS Browser Source URL for ${aspectRatio === '1080x1920' ? '1080x1920 Vertical' : aspectRatio === '720x1280' ? '720x1280 Vertical' : aspectRatio === '720p' ? '720p Horizontal' : aspectRatio === '1080p' ? '1080p Horizontal' : 'Full Window'}`}
-            >
-              📋 Copy OBS Link
-            </button>
-          </div>
-        </>
       )}
     </div>
   );
