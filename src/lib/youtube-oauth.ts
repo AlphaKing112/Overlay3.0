@@ -1,0 +1,435 @@
+import crypto from 'crypto';
+import { kv } from '@vercel/kv';
+import { OverlayLogger } from '@/lib/logger';
+import { API_KEYS } from '@/utils/overlay-constants';
+import { OverlaySettings } from '@/types/settings';
+
+const YOUTUBE_SECRETS_KV_KEY = 'youtube_oauth_secrets';
+
+export interface YoutubeOAuthSecrets {
+  clientId?: string;
+  clientSecret?: string;
+  refreshToken?: string;
+  accessToken?: string;
+  accessTokenExpiresAt?: number;
+  channelId?: string;
+  channelTitle?: string;
+  updatedAt?: number;
+}
+
+declare global {
+  var __cachedYoutubeOAuthSecrets: YoutubeOAuthSecrets | undefined;
+}
+
+function getStateSigningSecret(): string {
+  return (
+    process.env.API_SECRET ||
+    process.env.NEXT_PUBLIC_API_SECRET ||
+    process.env.ADMIN_PASSWORD ||
+    'overlay-youtube-oauth-secret'
+  );
+}
+
+export async function loadYoutubeSecrets(): Promise<YoutubeOAuthSecrets> {
+  let stored: YoutubeOAuthSecrets | null = null;
+  try {
+    const kvData = await kv.get<YoutubeOAuthSecrets>(YOUTUBE_SECRETS_KV_KEY);
+    if (kvData && typeof kvData === 'object') {
+      stored = kvData;
+      if (typeof globalThis !== 'undefined') {
+        globalThis.__cachedYoutubeOAuthSecrets = kvData;
+      }
+    }
+  } catch (err) {
+    OverlayLogger.warn('[YouTubeOAuth] Failed to read secrets from KV:', err);
+  }
+
+  if (!stored && typeof globalThis !== 'undefined' && globalThis.__cachedYoutubeOAuthSecrets) {
+    stored = globalThis.__cachedYoutubeOAuthSecrets;
+  }
+
+  return {
+    ...(stored || {}),
+    clientId: (stored?.clientId || process.env.YOUTUBE_CLIENT_ID || '').trim(),
+    clientSecret: (stored?.clientSecret || process.env.YOUTUBE_CLIENT_SECRET || '').trim(),
+  };
+}
+
+export async function saveYoutubeSecrets(patch: Partial<YoutubeOAuthSecrets>): Promise<YoutubeOAuthSecrets> {
+  const existing = await loadYoutubeSecrets();
+  const next: YoutubeOAuthSecrets = {
+    ...existing,
+    ...patch,
+    updatedAt: Date.now(),
+  };
+  if (typeof globalThis !== 'undefined') {
+    globalThis.__cachedYoutubeOAuthSecrets = next;
+  }
+  try {
+    await kv.set(YOUTUBE_SECRETS_KV_KEY, next);
+  } catch (err) {
+    OverlayLogger.warn('[YouTubeOAuth] Failed to persist secrets to KV:', err);
+  }
+  return next;
+}
+
+export function createSignedOAuthState(payload: { nonce: string; returnTo: string; ts: number }): string {
+  const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', getStateSigningSecret())
+    .update(encoded)
+    .digest('base64url');
+  return `${encoded}.${sig}`;
+}
+
+export function verifySignedOAuthState(
+  token: string,
+  expectedNonce: string
+): { valid: boolean; returnTo: string } {
+  try {
+    const parts = token.split('.');
+    if (parts.length !== 2) return { valid: false, returnTo: '/settings' };
+    const [encoded, sig] = parts;
+    const expectedSig = crypto
+      .createHmac('sha256', getStateSigningSecret())
+      .update(encoded)
+      .digest('base64url');
+
+    const sigBuf = Buffer.from(sig);
+    const expBuf = Buffer.from(expectedSig);
+    if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+      return { valid: false, returnTo: '/settings' };
+    }
+
+    const decoded = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as {
+      nonce?: string;
+      returnTo?: string;
+      ts?: number;
+    };
+    if (!decoded.nonce || decoded.nonce !== expectedNonce) {
+      return { valid: false, returnTo: '/settings' };
+    }
+    if (!decoded.ts || Date.now() - decoded.ts > 15 * 60 * 1000) {
+      return { valid: false, returnTo: '/settings' };
+    }
+
+    const safeReturnTo =
+      typeof decoded.returnTo === 'string' && decoded.returnTo.startsWith('/') && !decoded.returnTo.startsWith('//')
+        ? decoded.returnTo
+        : '/settings';
+    return { valid: true, returnTo: safeReturnTo };
+  } catch {
+    return { valid: false, returnTo: '/settings' };
+  }
+}
+
+export function sanitizeYoutubeTitle(rawTitle: string): string {
+  // YouTube forbids '<' and '>' characters in titles and limits titles to 100 characters
+  const cleaned = String(rawTitle || '')
+    .replace(/[<>]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!cleaned) return '';
+  return cleaned.length > 100 ? cleaned.slice(0, 97).trimEnd() + '...' : cleaned;
+}
+
+export async function getValidYoutubeAccessToken(): Promise<{
+  accessToken: string;
+  secrets: YoutubeOAuthSecrets;
+} | { error: string; invalidGrant?: boolean }> {
+  const secrets = await loadYoutubeSecrets();
+  if (!secrets.clientId || !secrets.clientSecret) {
+    return { error: 'Google OAuth Client ID and Client Secret are not configured yet.' };
+  }
+  if (!secrets.refreshToken && !secrets.accessToken) {
+    return { error: 'YouTube account is not connected yet.' };
+  }
+
+  if (
+    secrets.accessToken &&
+    typeof secrets.accessTokenExpiresAt === 'number' &&
+    secrets.accessTokenExpiresAt > Date.now() + 60_000
+  ) {
+    return { accessToken: secrets.accessToken, secrets };
+  }
+
+  if (!secrets.refreshToken) {
+    return { error: 'YouTube session expired. Please reconnect your YouTube account.', invalidGrant: true };
+  }
+
+  const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      client_id: secrets.clientId,
+      client_secret: secrets.clientSecret,
+      refresh_token: secrets.refreshToken,
+      grant_type: 'refresh_token',
+    }).toString(),
+    cache: 'no-store',
+  });
+
+  const tokenData = await tokenRes.json().catch(() => ({} as Record<string, unknown>));
+  if (!tokenRes.ok || typeof tokenData.access_token !== 'string') {
+    const errCode = String(tokenData.error || '');
+    const errDesc = String(tokenData.error_description || errCode || `HTTP ${tokenRes.status}`);
+    const invalidGrant = errCode === 'invalid_grant';
+    return {
+      error: invalidGrant
+        ? 'YouTube token expired or revoked (if Google app is in Testing mode, publish it to Production and reconnect).'
+        : `Failed to refresh YouTube token: ${errDesc}`,
+      invalidGrant,
+    };
+  }
+
+  const expiresInSec = typeof tokenData.expires_in === 'number' ? tokenData.expires_in : 3600;
+  const updatedSecrets = await saveYoutubeSecrets({
+    accessToken: tokenData.access_token,
+    accessTokenExpiresAt: Date.now() + expiresInSec * 1000,
+    ...(typeof tokenData.refresh_token === 'string' && tokenData.refresh_token
+      ? { refreshToken: tokenData.refresh_token }
+      : {}),
+  });
+
+  return { accessToken: tokenData.access_token, secrets: updatedSecrets };
+}
+
+export async function fetchYoutubeChannelInfo(accessToken: string): Promise<{
+  channelId: string;
+  channelTitle: string;
+} | null> {
+  const res = await fetch(
+    'https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true',
+    {
+      headers: { Authorization: `Bearer ${accessToken}` },
+      cache: 'no-store',
+    }
+  );
+  if (!res.ok) return null;
+  const data = await res.json().catch(() => null);
+  const first = Array.isArray(data?.items) ? data.items[0] : null;
+  if (!first) return null;
+  return {
+    channelId: String(first.id || ''),
+    channelTitle: String(first.snippet?.title || 'YouTube Channel'),
+  };
+}
+
+export interface YoutubeBroadcastItem {
+  id: string;
+  snippet?: {
+    title?: string;
+    description?: string;
+    scheduledStartTime?: string;
+  };
+  status?: {
+    lifeCycleStatus?: string;
+    privacyStatus?: string;
+  };
+}
+
+const BROADCAST_PRIORITY: Record<string, number> = {
+  live: 6,
+  liveStarting: 5,
+  testing: 4,
+  testStarting: 3,
+  ready: 2,
+  created: 1,
+};
+
+export async function findActiveOrUpcomingYoutubeBroadcast(
+  accessToken: string
+): Promise<{ broadcast: YoutubeBroadcastItem | null; error?: string }> {
+  const res = await fetch(
+    'https://www.googleapis.com/youtube/v3/liveBroadcasts?part=id,snippet,status&mine=true&maxResults=15',
+    {
+      headers: { Authorization: `Bearer ${accessToken}` },
+      cache: 'no-store',
+    }
+  );
+
+  const data = await res.json().catch(() => ({} as Record<string, unknown>));
+  if (!res.ok) {
+    const apiErr = (data as { error?: { message?: string } })?.error?.message || `HTTP ${res.status}`;
+    return { broadcast: null, error: apiErr };
+  }
+
+  const items = Array.isArray(data?.items) ? (data.items as YoutubeBroadcastItem[]) : [];
+  const candidates = items
+    .filter((item) => {
+      const life = item.status?.lifeCycleStatus || '';
+      return life in BROADCAST_PRIORITY;
+    })
+    .sort((a, b) => {
+      const pDiff = (BROADCAST_PRIORITY[b.status?.lifeCycleStatus || ''] || 0) -
+        (BROADCAST_PRIORITY[a.status?.lifeCycleStatus || ''] || 0);
+      if (pDiff !== 0) return pDiff;
+      const aTime = Date.parse(a.snippet?.scheduledStartTime || '') || 0;
+      const bTime = Date.parse(b.snippet?.scheduledStartTime || '') || 0;
+      return bTime - aTime;
+    });
+
+  return { broadcast: candidates[0] || null };
+}
+
+export async function updateYoutubeBroadcastTitle(
+  accessToken: string,
+  broadcast: YoutubeBroadcastItem,
+  sanitizedTitle: string
+): Promise<{ success: boolean; error?: string; quotaSkipped?: boolean }> {
+  if ((broadcast.snippet?.title || '').trim() === sanitizedTitle) {
+    return { success: true, quotaSkipped: true };
+  }
+
+  // 1. Fetch underlying video snippet so description, categoryId, tags, and language remain intact
+  const videoGetRes = await fetch(
+    `https://www.googleapis.com/youtube/v3/videos?part=id,snippet&id=${encodeURIComponent(broadcast.id)}`,
+    {
+      headers: { Authorization: `Bearer ${accessToken}` },
+      cache: 'no-store',
+    }
+  );
+
+  if (videoGetRes.ok) {
+    const videoJson = await videoGetRes.json().catch(() => null);
+    const videoItem = Array.isArray(videoJson?.items) ? videoJson.items[0] : null;
+    if (videoItem?.snippet) {
+      const existingSnippet = videoItem.snippet as Record<string, unknown>;
+      if (String(existingSnippet.title || '').trim() === sanitizedTitle) {
+        return { success: true, quotaSkipped: true };
+      }
+
+      const nextSnippet: Record<string, unknown> = {
+        title: sanitizedTitle,
+        categoryId: typeof existingSnippet.categoryId === 'string' && existingSnippet.categoryId ? existingSnippet.categoryId : '20',
+      };
+      if (typeof existingSnippet.description === 'string') {
+        nextSnippet.description = existingSnippet.description;
+      }
+      if (Array.isArray(existingSnippet.tags)) {
+        nextSnippet.tags = existingSnippet.tags;
+      }
+      if (typeof existingSnippet.defaultLanguage === 'string' && existingSnippet.defaultLanguage) {
+        nextSnippet.defaultLanguage = existingSnippet.defaultLanguage;
+      }
+      if (typeof existingSnippet.defaultAudioLanguage === 'string' && existingSnippet.defaultAudioLanguage) {
+        nextSnippet.defaultAudioLanguage = existingSnippet.defaultAudioLanguage;
+      }
+
+      const videoUpdateRes = await fetch(
+        'https://www.googleapis.com/youtube/v3/videos?part=snippet',
+        {
+          method: 'PUT',
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            id: broadcast.id,
+            snippet: nextSnippet,
+          }),
+          cache: 'no-store',
+        }
+      );
+
+      if (videoUpdateRes.ok) {
+        return { success: true };
+      }
+
+      const errBody = await videoUpdateRes.json().catch(() => ({} as Record<string, unknown>));
+      const msg = (errBody as { error?: { message?: string } })?.error?.message;
+      OverlayLogger.warn('[YouTubeSync] videos.update failed, attempting liveBroadcasts.update fallback:', msg);
+    }
+  }
+
+  // 2. Fallback to liveBroadcasts.update when scheduledStartTime is available
+  if (broadcast.snippet?.scheduledStartTime) {
+    const lbRes = await fetch(
+      'https://www.googleapis.com/youtube/v3/liveBroadcasts?part=snippet',
+      {
+        method: 'PUT',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          id: broadcast.id,
+          snippet: {
+            title: sanitizedTitle,
+            scheduledStartTime: broadcast.snippet.scheduledStartTime,
+          },
+        }),
+        cache: 'no-store',
+      }
+    );
+
+    if (lbRes.ok) {
+      return { success: true };
+    }
+    const errBody = await lbRes.json().catch(() => ({} as Record<string, unknown>));
+    const msg = (errBody as { error?: { message?: string } })?.error?.message || `HTTP ${lbRes.status}`;
+    return { success: false, error: msg };
+  }
+
+  return { success: false, error: 'Failed to update YouTube broadcast snippet.' };
+}
+
+export async function fetchAuthoritativeTwitchTitle(
+  settings: OverlaySettings
+): Promise<{ title: string | null; error?: string }> {
+  const token = (settings.twitchToken || '').trim();
+  const clientId = (settings.twitchClientId || API_KEYS.TWITCH_CLIENT_ID || '').trim();
+  let broadcasterId = (settings.twitchBroadcasterId || '').trim();
+  const username = (settings.twitchUsername || '').trim().replace(/^@/, '');
+
+  if (!token || !clientId) {
+    return { title: null, error: 'Twitch is not connected yet (click Twitch Login in header).' };
+  }
+
+  try {
+    if (!broadcasterId && username) {
+      const userRes = await fetch(
+        `https://api.twitch.tv/helix/users?login=${encodeURIComponent(username)}`,
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Client-Id': clientId,
+          },
+          cache: 'no-store',
+        }
+      );
+      if (userRes.ok) {
+        const userJson = await userRes.json().catch(() => null);
+        broadcasterId = String(userJson?.data?.[0]?.id || '');
+      }
+    }
+
+    if (!broadcasterId) {
+      return { title: null, error: 'Missing Twitch Broadcaster ID.' };
+    }
+
+    const chRes = await fetch(
+      `https://api.twitch.tv/helix/channels?broadcaster_id=${encodeURIComponent(broadcasterId)}`,
+      {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Client-Id': clientId,
+        },
+        cache: 'no-store',
+      }
+    );
+
+    if (!chRes.ok) {
+      return { title: null, error: `Twitch API returned HTTP ${chRes.status}` };
+    }
+
+    const chJson = await chRes.json().catch(() => null);
+    const channel = chJson?.data?.[0];
+    if (!channel || typeof channel.title !== 'string') {
+      return { title: null, error: 'Could not read current Twitch channel title.' };
+    }
+    return { title: channel.title };
+  } catch (err) {
+    return { title: null, error: err instanceof Error ? err.message : 'Twitch fetch error' };
+  }
+}

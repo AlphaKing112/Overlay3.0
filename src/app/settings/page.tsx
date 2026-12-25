@@ -23,6 +23,13 @@ export default function SettingsConfigPage() {
   const [clipTestStatus, setClipTestStatus] = useState<{ success?: boolean; message?: string } | null>(null);
   const [isCheckingSeToken, setIsCheckingSeToken] = useState(false);
   const [seTokenStatus, setSeTokenStatus] = useState<{ success?: boolean; message?: string } | null>(null);
+  const [ytClientId, setYtClientId] = useState('');
+  const [ytClientSecret, setYtClientSecret] = useState('');
+  const [ytHasClientSecret, setYtHasClientSecret] = useState(false);
+  const [ytRedirectUri, setYtRedirectUri] = useState('');
+  const [ytSavingConfig, setYtSavingConfig] = useState(false);
+  const [ytSyncingNow, setYtSyncingNow] = useState(false);
+  const [ytActionFeedback, setYtActionFeedback] = useState<{ success?: boolean; message?: string } | null>(null);
   const [isNavigatingToDashboard, setIsNavigatingToDashboard] = useState(false);
   const [showOverlayPreview, setShowOverlayPreview] = useState(false);
   const [mapFormat, setMapFormat] = useState<'1080p' | '1080x1920' | 'fill'>('1080p');
@@ -59,6 +66,7 @@ export default function SettingsConfigPage() {
       gps: true,
       rotators: true,
       apikeys: true,
+      youtube: true,
       pic: true,
       clip: true,
     };
@@ -89,6 +97,7 @@ export default function SettingsConfigPage() {
     { id: 'gps', title: 'GPS, Map & Speed', icon: '🗺️', category: 'gps', keywords: 'minimap zoom scale resolution hud full map' },
     { id: 'rotators', title: 'Rotators & Alerts', icon: '🎨', category: 'timings', keywords: 'social loop shoutout duration fade time clock' },
     { id: 'apikeys', title: 'API Keys & Tokens', icon: '🔑', category: 'keys', badgeText: `${configuredKeysCount}/6`, keywords: 'rtirl locationiq openweathermap pulsoid belabox streamelements twitch' },
+    { id: 'youtube', title: 'YouTube Title Sync', icon: '📺', category: 'keys', isActive: Boolean(settings.youtubeTitleSyncEnabled && settings.youtubeConnected), keywords: 'youtube title sync twitch google oauth broadcast live' },
     { id: 'pic', title: 'Snapshot (!pic)', icon: '📸', category: 'commands', isActive: settings.picCommandEnabled ?? true, keywords: 'discord webhook snapshot picture points cooldown' },
     { id: 'clip', title: 'Stream Clipping (!clip)', icon: '🎬', category: 'commands', isActive: settings.clipCommandEnabled ?? true, keywords: 'discord replay buffer twitch clip points duration' },
   ];
@@ -221,11 +230,132 @@ export default function SettingsConfigPage() {
     }
   }, [router]);
 
+  const loadYoutubeConfig = useCallback(async () => {
+    try {
+      const res = await authenticatedFetch('/api/youtube/config');
+      if (!res.ok) return;
+      const data = await res.json();
+      setYtClientId(data.clientId || '');
+      setYtHasClientSecret(Boolean(data.hasClientSecret));
+      setYtRedirectUri(data.redirectUri || `${window.location.origin}/api/youtube/callback`);
+    } catch {}
+  }, []);
+
   useEffect(() => {
     if (isAuthenticated) {
       loadSettings();
+      loadYoutubeConfig();
     }
-  }, [isAuthenticated, loadSettings]);
+  }, [isAuthenticated, loadSettings, loadYoutubeConfig]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const ytParam = params.get('youtube');
+    const ytErr = params.get('youtube_error');
+    if (ytParam === 'connected') {
+      setToast({ type: 'saved', message: '📺 YouTube connected! Twitch title changes will now sync automatically.' });
+      setYtActionFeedback({ success: true, message: '✅ YouTube channel connected and Auto-Sync enabled!' });
+      setTimeout(() => setToast(null), 4000);
+      window.history.replaceState(null, '', window.location.pathname + window.location.hash);
+    } else if (ytErr) {
+      setToast({ type: 'error', message: `YouTube connect error: ${ytErr}` });
+      setYtActionFeedback({ success: false, message: `❌ ${ytErr}` });
+      setTimeout(() => setToast(null), 6000);
+      window.history.replaceState(null, '', window.location.pathname + window.location.hash);
+    }
+  }, []);
+
+  const handleSaveYoutubeConfig = async () => {
+    setYtSavingConfig(true);
+    setYtActionFeedback(null);
+    try {
+      const res = await authenticatedFetch('/api/youtube/config', {
+        method: 'POST',
+        body: JSON.stringify({
+          clientId: ytClientId.trim(),
+          clientSecret: ytClientSecret.trim(),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) {
+        setYtActionFeedback({ success: false, message: `❌ ${data.error || 'Failed to save Google OAuth keys'}` });
+        return;
+      }
+      setYtHasClientSecret(true);
+      setYtClientSecret('');
+      setSettings((prev) => ({ ...prev, youtubeHasClientConfig: true }));
+      setYtActionFeedback({
+        success: true,
+        message: '✅ Google OAuth credentials saved privately! Next, click "Connect YouTube Account".',
+      });
+    } catch (err) {
+      setYtActionFeedback({
+        success: false,
+        message: `❌ ${err instanceof Error ? err.message : 'Save error'}`,
+      });
+    } finally {
+      setYtSavingConfig(false);
+    }
+  };
+
+  const handleDisconnectYoutube = async () => {
+    if (!confirm('Disconnect your YouTube account from Auto Title Sync?')) return;
+    try {
+      const res = await authenticatedFetch('/api/youtube/config', {
+        method: 'POST',
+        body: JSON.stringify({ action: 'disconnect' }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success) {
+        setSettings((prev) => ({
+          ...prev,
+          youtubeConnected: false,
+          youtubeChannelId: '',
+          youtubeChannelTitle: '',
+          youtubeLastSyncStatus: 'Disconnected',
+        }));
+        setYtActionFeedback({ success: true, message: 'Disconnected YouTube account.' });
+      }
+    } catch {}
+  };
+
+  const handleSyncYoutubeNow = async () => {
+    setYtSyncingNow(true);
+    setYtActionFeedback(null);
+    try {
+      const res = await authenticatedFetch('/api/youtube/sync-title', {
+        method: 'POST',
+        body: JSON.stringify({ force: true }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (data.success) {
+        setSettings((prev) => ({
+          ...prev,
+          youtubeLastSyncedTitle: data.title || prev.youtubeLastSyncedTitle,
+          youtubeLastSyncedBroadcastId: data.broadcastId || prev.youtubeLastSyncedBroadcastId,
+          youtubeLastSyncedAt: Date.now(),
+          youtubeLastSyncStatus: data.message || `Synced "${data.title}"`,
+        }));
+        setYtActionFeedback({ success: true, message: data.message || `✅ Synced: "${data.title}"` });
+      } else {
+        const msg = data.message || data.error || 'Sync failed';
+        setSettings((prev) => ({
+          ...prev,
+          youtubeLastSyncStatus: msg,
+          youtubeLastSyncedAt: Date.now(),
+        }));
+        setYtActionFeedback({ success: false, message: msg });
+      }
+    } catch (err) {
+      setYtActionFeedback({
+        success: false,
+        message: `❌ ${err instanceof Error ? err.message : 'Sync failed'}`,
+      });
+    } finally {
+      setYtSyncingNow(false);
+    }
+  };
 
   // Auto-fill all keys action
   const autoPopulateAllKeys = () => {
@@ -1633,6 +1763,251 @@ export default function SettingsConfigPage() {
                 </span>
               </div>
 
+            </div>
+          </CollapsibleSection>
+
+          {/* Section 5B: Automatic Twitch -> YouTube Title Sync */}
+          <CollapsibleSection
+            id="youtube"
+            title="YouTube Live Title Auto-Sync (From Twitch)"
+            icon="📺"
+            style={{ borderLeft: '4px solid #ff0033' }}
+            badge={
+              <span
+                style={{
+                  fontSize: '0.78em',
+                  color: settings.youtubeConnected && settings.youtubeTitleSyncEnabled ? '#4ade80' : '#f87171',
+                  fontWeight: 'bold',
+                }}
+              >
+                {settings.youtubeConnected
+                  ? (settings.youtubeTitleSyncEnabled ? `SYNC ON • ${settings.youtubeChannelTitle || 'YouTube'}` : `CONNECTED (PAUSED)`)
+                  : 'NOT CONNECTED'}
+              </span>
+            }
+            headerRight={
+              <label className="toggle-switch" title="Automatically mirror Twitch stream title changes to your active/upcoming YouTube stream">
+                <input
+                  type="checkbox"
+                  checked={settings.youtubeTitleSyncEnabled ?? false}
+                  onChange={(e) => handleSettingsChange({ youtubeTitleSyncEnabled: e.target.checked })}
+                />
+                <span className="slider"></span>
+              </label>
+            }
+            hidden={!isSectionVisible('youtube')}
+            isCollapsed={isSectionCollapsed('youtube')}
+            onToggle={() => toggleSection('youtube')}
+          >
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+              <p className="card-description" style={{ margin: 0 }}>
+                Whenever you change your Twitch title (via Twitch Dashboard, Stream Manager, mobile app, or chat bot) or go live in OBS, your overlay automatically detects the change via Twitch EventSub and updates your active or scheduled YouTube broadcast title (keeping your description &amp; tags intact).
+              </p>
+
+              {/* Setup Guide */}
+              <div
+                style={{
+                  background: 'rgba(255, 0, 51, 0.06)',
+                  border: '1px solid rgba(255, 0, 51, 0.25)',
+                  borderRadius: '10px',
+                  padding: '12px 14px',
+                  fontSize: '0.82em',
+                  lineHeight: 1.55,
+                  color: '#e2e8f0',
+                }}
+              >
+                <div style={{ fontWeight: 700, color: '#fca5a5', marginBottom: '6px' }}>
+                  🔧 One-Time Free Google Setup (~2 minutes):
+                </div>
+                <ol style={{ margin: '0 0 10px 18px', padding: 0 }}>
+                  <li>Open <strong>console.cloud.google.com</strong> → create/pick a project → enable <strong>YouTube Data API v3</strong>.</li>
+                  <li>Under <strong>OAuth consent screen / Audience</strong>, set Publishing Status to <strong>In Production</strong> (prevents 7-day token expiration) — no Google review needed for your own personal account.</li>
+                  <li>Create Credentials → <strong>OAuth Client ID</strong> → <strong>Web application</strong> → add this exact <strong>Authorized Redirect URI</strong>:</li>
+                </ol>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  <input
+                    type="text"
+                    readOnly
+                    value={ytRedirectUri || (typeof window !== 'undefined' ? `${window.location.origin}/api/youtube/callback` : '/api/youtube/callback')}
+                    onClick={(e) => (e.target as HTMLInputElement).select()}
+                    style={{
+                      flex: '1 1 240px',
+                      background: 'rgba(0, 0, 0, 0.45)',
+                      border: '1px solid rgba(255, 255, 255, 0.16)',
+                      borderRadius: '6px',
+                      color: '#fca5a5',
+                      fontFamily: 'monospace',
+                      fontSize: '0.9em',
+                      padding: '6px 10px',
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-small"
+                    onClick={() => {
+                      const uri = ytRedirectUri || `${window.location.origin}/api/youtube/callback`;
+                      navigator.clipboard?.writeText(uri).catch(() => {});
+                      setToast({ type: 'saved', message: '📋 YouTube Redirect URI copied!' });
+                      setTimeout(() => setToast(null), 2500);
+                    }}
+                  >
+                    📋 Copy URI
+                  </button>
+                </div>
+              </div>
+
+              {/* Google OAuth Client ID & Secret Inputs (stored privately on server, never exposed via /api/get-settings) */}
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 240px), 1fr))', gap: '14px' }}>
+                <div>
+                  <label className="input-label" style={{ fontWeight: 'bold' }}>
+                    🔑 Google OAuth Client ID
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="123456789-xxxx.apps.googleusercontent.com"
+                    className="text-input"
+                    value={ytClientId}
+                    onChange={(e) => setYtClientId(e.target.value)}
+                    style={{ width: '100%', fontFamily: 'monospace', marginTop: '4px' }}
+                  />
+                </div>
+
+                <div>
+                  <label className="input-label" style={{ fontWeight: 'bold', display: 'flex', justifyContent: 'space-between' }}>
+                    <span>🔒 Google OAuth Client Secret</span>
+                    {ytHasClientSecret && (
+                      <span style={{ fontSize: '0.8em', color: '#4ade80' }}>● Saved securely</span>
+                    )}
+                  </label>
+                  <input
+                    type="password"
+                    placeholder={ytHasClientSecret ? 'Saved securely — leave blank to keep existing' : 'GOCSPX-...'}
+                    className="text-input"
+                    value={ytClientSecret}
+                    onChange={(e) => setYtClientSecret(e.target.value)}
+                    style={{ width: '100%', fontFamily: 'monospace', marginTop: '4px' }}
+                  />
+                </div>
+              </div>
+
+              {/* Action Buttons */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-small"
+                  onClick={handleSaveYoutubeConfig}
+                  disabled={ytSavingConfig || !ytClientId.trim() || (!ytClientSecret.trim() && !ytHasClientSecret)}
+                >
+                  {ytSavingConfig ? '⏳ Saving...' : '💾 Save Google App Keys'}
+                </button>
+
+                {settings.youtubeConnected ? (
+                  <>
+                    <a
+                      href="/api/youtube/auth?returnTo=/settings"
+                      className="btn btn-secondary btn-small"
+                      style={{ background: 'rgba(34, 197, 94, 0.16)', borderColor: 'rgba(34, 197, 94, 0.4)', color: '#86efac' }}
+                    >
+                      🔄 Reconnect {settings.youtubeChannelTitle || 'YouTube'}
+                    </a>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-small"
+                      onClick={handleSyncYoutubeNow}
+                      disabled={ytSyncingNow}
+                      style={{ background: '#ff0033', borderColor: '#dc2626' }}
+                    >
+                      {ytSyncingNow ? '⏳ Syncing...' : '🔄 Sync Twitch Title Now'}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-danger btn-small"
+                      onClick={handleDisconnectYoutube}
+                    >
+                      Disconnect
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-small"
+                    disabled={!ytClientId.trim() || (!ytHasClientSecret && !ytClientSecret.trim()) || ytSavingConfig}
+                    onClick={async () => {
+                      if (!ytHasClientSecret || ytClientSecret.trim()) {
+                        setYtSavingConfig(true);
+                        try {
+                          const res = await authenticatedFetch('/api/youtube/config', {
+                            method: 'POST',
+                            body: JSON.stringify({
+                              clientId: ytClientId.trim(),
+                              clientSecret: ytClientSecret.trim(),
+                            }),
+                          });
+                          const data = await res.json().catch(() => ({}));
+                          if (!res.ok || !data.success) {
+                            setYtActionFeedback({ success: false, message: `❌ ${data.error || 'Failed to save Google keys'}` });
+                            setYtSavingConfig(false);
+                            return;
+                          }
+                          setYtHasClientSecret(true);
+                        } catch (err) {
+                          setYtActionFeedback({ success: false, message: `❌ ${err instanceof Error ? err.message : 'Save error'}` });
+                          setYtSavingConfig(false);
+                          return;
+                        }
+                      }
+                      window.location.href = '/api/youtube/auth?returnTo=/settings';
+                    }}
+                    style={{
+                      background: (ytClientId.trim() && (ytHasClientSecret || ytClientSecret.trim())) ? '#ff0033' : 'rgba(255,255,255,0.1)',
+                      opacity: (ytClientId.trim() && (ytHasClientSecret || ytClientSecret.trim())) ? 1 : 0.5,
+                    }}
+                    title="Connect your YouTube channel via Google OAuth"
+                  >
+                    📺 Connect YouTube Account
+                  </button>
+                )}
+              </div>
+
+              {/* Status Banner */}
+              {(settings.youtubeLastSyncStatus || settings.youtubeLastSyncedTitle || ytActionFeedback) && (
+                <div
+                  style={{
+                    padding: '10px 12px',
+                    borderRadius: '8px',
+                    fontSize: '0.84em',
+                    background:
+                      ytActionFeedback?.success === false
+                        ? 'rgba(239, 68, 68, 0.14)'
+                        : 'rgba(255, 255, 255, 0.04)',
+                    border: `1px solid ${
+                      ytActionFeedback?.success === false
+                        ? 'rgba(239, 68, 68, 0.4)'
+                        : 'rgba(255, 255, 255, 0.12)'
+                    }`,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '4px',
+                  }}
+                >
+                  {ytActionFeedback?.message && (
+                    <div style={{ fontWeight: 700, color: ytActionFeedback.success ? '#86efac' : '#fca5a5' }}>
+                      {ytActionFeedback.message}
+                    </div>
+                  )}
+                  {settings.youtubeLastSyncStatus && (
+                    <div style={{ opacity: 0.9 }}>
+                      <strong>Last Sync Status:</strong> {settings.youtubeLastSyncStatus}
+                      {settings.youtubeLastSyncedAt ? ` (${new Date(settings.youtubeLastSyncedAt).toLocaleTimeString()})` : ''}
+                    </div>
+                  )}
+                  {settings.youtubeLastSyncedTitle && (
+                    <div style={{ opacity: 0.78 }}>
+                      <strong>Last Synced Title:</strong> &ldquo;{settings.youtubeLastSyncedTitle}&rdquo;
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           </CollapsibleSection>
 

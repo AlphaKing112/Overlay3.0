@@ -363,6 +363,17 @@ export interface OverlaySettings {
   clipDiscordDeliveryMode?: 'video_auto' | 'video_boosted' | 'embed_only';
   clipAllowCustomTitle?: boolean;
 
+  // Twitch -> YouTube Live Title Auto-Sync (secrets stored privately in KV, never in overlay_settings)
+  youtubeTitleSyncEnabled?: boolean;
+  youtubeConnected?: boolean;
+  youtubeHasClientConfig?: boolean;
+  youtubeChannelId?: string;
+  youtubeChannelTitle?: string;
+  youtubeLastSyncedTitle?: string;
+  youtubeLastSyncedBroadcastId?: string;
+  youtubeLastSyncedAt?: number;
+  youtubeLastSyncStatus?: string;
+
   // Subathon / Stream Countdown Timer
   showCountdown?: boolean;
   countdownTitle?: string;
@@ -699,6 +710,15 @@ export const DEFAULT_OVERLAY_SETTINGS: OverlaySettings = {
   clipDiscordEnabled: true,
   clipDiscordDeliveryMode: 'video_auto',
   clipAllowCustomTitle: true,
+  youtubeTitleSyncEnabled: false,
+  youtubeConnected: false,
+  youtubeHasClientConfig: false,
+  youtubeChannelId: '',
+  youtubeChannelTitle: '',
+  youtubeLastSyncedTitle: '',
+  youtubeLastSyncedBroadcastId: '',
+  youtubeLastSyncedAt: 0,
+  youtubeLastSyncStatus: '',
   showCountdown: false,
   countdownTitle: 'SUBATHON',
   countdownStartSeconds: 3600,
@@ -990,6 +1010,15 @@ export const SETTINGS_CONFIG: Record<Exclude<keyof OverlaySettings, 'todos' | 'u
   clipDiscordEnabled: 'boolean',
   clipDiscordDeliveryMode: 'string',
   clipAllowCustomTitle: 'boolean',
+  youtubeTitleSyncEnabled: 'boolean',
+  youtubeConnected: 'boolean',
+  youtubeHasClientConfig: 'boolean',
+  youtubeChannelId: 'string',
+  youtubeChannelTitle: 'string',
+  youtubeLastSyncedTitle: 'string',
+  youtubeLastSyncedBroadcastId: 'string',
+  youtubeLastSyncedAt: 'number',
+  youtubeLastSyncStatus: 'string',
   showCountdown: 'boolean',
   countdownTitle: 'string',
   countdownStartSeconds: 'number',

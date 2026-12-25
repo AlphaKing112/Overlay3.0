@@ -314,6 +314,34 @@ function LowBitrateContent() {
   const [showManualBotInput, setShowManualBotInput] = useState<boolean>(false);
   const [manualBotUsername, setManualBotUsername] = useState<string>('');
   const [manualBotToken, setManualBotToken] = useState<string>('');
+  const [ytSyncingNow, setYtSyncingNow] = useState<boolean>(false);
+
+  const handleSyncYoutubeNow = async () => {
+    setYtSyncingNow(true);
+    try {
+      const res = await fetch('/api/youtube/sync-title', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ force: true }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (data.success) {
+        saveSettingsUpdates({
+          youtubeLastSyncedTitle: data.title,
+          youtubeLastSyncedBroadcastId: data.broadcastId,
+          youtubeLastSyncedAt: Date.now(),
+          youtubeLastSyncStatus: data.message || `Synced "${data.title}"`,
+        });
+        showToast(data.message || `Synced YouTube title: "${data.title}"`, 'success');
+      } else {
+        showToast(data.message || data.error || 'Could not sync YouTube title', 'error');
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to sync title', 'error');
+    } finally {
+      setYtSyncingNow(false);
+    }
+  };
 
   const handleConnectCustomBot = () => {
     const clientId = API_KEYS?.TWITCH_CLIENT_ID || 'xjl7wqa2c3pyrb7u1d9wyzp6xlyyiw';
@@ -4455,6 +4483,76 @@ function LowBitrateContent() {
                   </div>
                 </div>
               ) : null}
+
+              {/* YouTube Auto Title Sync Status Item */}
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: 'rgba(255,255,255,0.02)', border: `1px solid ${settings.youtubeConnected ? 'rgba(255,0,51,0.3)' : 'rgba(255,255,255,0.08)'}`, borderRadius: '8px', padding: '12px 16px', flexWrap: 'wrap', gap: '10px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                  <div style={{ width: '36px', height: '36px', borderRadius: '8px', background: '#FF0033', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 'bold', fontSize: '1.05rem' }}>
+                    YT
+                  </div>
+                  <div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                      <span style={{ fontWeight: 700, fontSize: '0.95rem', color: '#fff' }}>
+                        {settings.youtubeConnected ? (settings.youtubeChannelTitle || 'YouTube Connected') : 'YouTube Title Auto-Sync'}
+                      </span>
+                      <span style={{ fontSize: '0.72rem', background: settings.youtubeConnected && settings.youtubeTitleSyncEnabled ? 'rgba(34, 197, 94, 0.15)' : 'rgba(255, 255, 255, 0.08)', color: settings.youtubeConnected && settings.youtubeTitleSyncEnabled ? '#4ade80' : '#94a3b8', border: `1px solid ${settings.youtubeConnected && settings.youtubeTitleSyncEnabled ? 'rgba(34, 197, 94, 0.3)' : 'rgba(255,255,255,0.12)'}`, padding: '1px 6px', borderRadius: '4px', fontWeight: 700 }}>
+                        {settings.youtubeConnected ? (settings.youtubeTitleSyncEnabled ? '● AUTO-SYNC ON' : 'PAUSED') : 'SETUP NEEDED'}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: '0.78rem', opacity: 0.65 }}>
+                      {settings.youtubeLastSyncStatus || 'Automatically syncs Twitch stream title changes to your YouTube broadcast'}
+                    </div>
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  {settings.youtubeConnected && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => saveSettingsUpdates({ youtubeTitleSyncEnabled: !(settings.youtubeTitleSyncEnabled ?? false) })}
+                        style={{
+                          background: settings.youtubeTitleSyncEnabled ? 'rgba(34, 197, 94, 0.15)' : 'rgba(255,255,255,0.05)',
+                          border: `1px solid ${settings.youtubeTitleSyncEnabled ? 'rgba(34, 197, 94, 0.4)' : 'rgba(255,255,255,0.14)'}`,
+                          color: settings.youtubeTitleSyncEnabled ? '#4ade80' : 'rgba(255,255,255,0.6)',
+                          padding: '6px 12px',
+                          borderRadius: '8px',
+                          cursor: 'pointer',
+                          fontSize: '0.8rem',
+                          fontWeight: 600,
+                        }}
+                      >
+                        {settings.youtubeTitleSyncEnabled ? '🔔 Auto-Sync On' : '🔕 Auto-Sync Off'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleSyncYoutubeNow}
+                        disabled={ytSyncingNow}
+                        style={{
+                          background: 'rgba(255, 0, 51, 0.18)',
+                          border: '1px solid rgba(255, 0, 51, 0.45)',
+                          color: '#fca5a5',
+                          padding: '6px 12px',
+                          borderRadius: '8px',
+                          cursor: ytSyncingNow ? 'wait' : 'pointer',
+                          fontSize: '0.8rem',
+                          fontWeight: 600,
+                        }}
+                      >
+                        {ytSyncingNow ? '⏳ Syncing...' : '🔄 Sync Title'}
+                      </button>
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => router.push('/settings#section-youtube')}
+                    className="btn btn-secondary"
+                    style={{ padding: '6px 12px', fontSize: '0.8rem' }}
+                  >
+                    ⚙️ Configure
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
 
@@ -4668,7 +4766,7 @@ function LowBitrateContent() {
             <div style={{ fontSize: '0.78rem', color: 'rgba(255, 255, 255, 0.65)', display: 'flex', alignItems: 'flex-start', gap: '8px', background: 'rgba(255,255,255,0.02)', padding: '10px 14px', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.05)', lineHeight: 1.45 }}>
               <span style={{ color: '#38bdf8', fontSize: '1rem', marginTop: '-1px' }}>ⓘ</span>
               <div>
-                <strong style={{ color: '#fff' }}>Using your own bot?</strong> Click <strong>"Use your own bot"</strong> and sign in as the <strong>bot account</strong> when asked (not yourself). Make sure your bot is a <strong>Moderator or VIP</strong> in your Twitch channel so it can reply in chat freely without slowmode or spam filtering.
+                <strong style={{ color: '#fff' }}>Using your own bot?</strong> Click <strong>&ldquo;Use your own bot&rdquo;</strong> and sign in as the <strong>bot account</strong> when asked (not yourself). Make sure your bot is a <strong>Moderator or VIP</strong> in your Twitch channel so it can reply in chat freely without slowmode or spam filtering.
               </div>
             </div>
           </div>

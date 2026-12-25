@@ -109,6 +109,24 @@ async function handlePOST(request: NextRequest) {
         settings.countdownLastAddEvent = existingSettings.countdownLastAddEvent;
         settings.countdownStateUpdatedAt = existingSettings.countdownStateUpdatedAt;
       }
+
+      // Preserve newer server-driven YouTube OAuth & sync status fields unless caller explicitly touched them
+      if (
+        updates &&
+        updates.youtubeConnected === undefined &&
+        updates.youtubeHasClientConfig === undefined &&
+        typeof existingSettings.youtubeLastSyncedAt === 'number' &&
+        existingSettings.youtubeLastSyncedAt > (settings.youtubeLastSyncedAt || 0)
+      ) {
+        settings.youtubeConnected = existingSettings.youtubeConnected;
+        settings.youtubeHasClientConfig = existingSettings.youtubeHasClientConfig;
+        settings.youtubeChannelId = existingSettings.youtubeChannelId;
+        settings.youtubeChannelTitle = existingSettings.youtubeChannelTitle;
+        settings.youtubeLastSyncedTitle = existingSettings.youtubeLastSyncedTitle;
+        settings.youtubeLastSyncedBroadcastId = existingSettings.youtubeLastSyncedBroadcastId;
+        settings.youtubeLastSyncedAt = existingSettings.youtubeLastSyncedAt;
+        settings.youtubeLastSyncStatus = existingSettings.youtubeLastSyncStatus;
+      }
     }
     
     const startTime = Date.now();

@@ -1913,17 +1913,63 @@ function OverlayPage() {
   }, [settings.twitchToken, settings.twitchBroadcasterId, settings.twitchSyncInterval]);
 
   const lastLoggedStateRef = useRef<{ isStreaming?: boolean; isRecording?: boolean; currentScene?: string; lastHealthLogTime?: number; lastDroppedFrames?: number }>({});
+  const lastSeenTwitchTitleRef = useRef<string>('');
+  const lastYoutubeSyncCallRef = useRef<number>(0);
 
-  // Twitch EventSub WebSocket Listener for Outgoing Raids (channel.raid with from_broadcaster_user_id)
-  // Fires ONLY when the broadcaster raids another channel (never on incoming raids!)
+  const triggerYoutubeTitleSync = useCallback(async (source: string, hintedTitle?: string): Promise<{ success?: boolean; noBroadcast?: boolean }> => {
+    const cfg = seSettingsRef.current;
+    if (!cfg?.youtubeTitleSyncEnabled || !cfg?.youtubeConnected) {
+      return {};
+    }
+    const now = Date.now();
+    // Avoid overlapping rapid-fire sync calls within 3s unless a new distinct title arrived
+    if (now - lastYoutubeSyncCallRef.current < 3000 && (!hintedTitle || hintedTitle === lastSeenTwitchTitleRef.current)) {
+      return {};
+    }
+    lastYoutubeSyncCallRef.current = now;
+    if (hintedTitle) {
+      lastSeenTwitchTitleRef.current = hintedTitle;
+    }
+
+    try {
+      const res = await fetch('/api/youtube/sync-title', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ trigger: source }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (data?.success && !data?.skipped) {
+        OverlayLogger.overlay(`[youtube-sync] Updated YouTube title via ${source}: "${data.title}"`);
+      } else if (data?.noBroadcast) {
+        OverlayLogger.overlay(`[youtube-sync] Waiting for active YouTube broadcast (${source})`);
+      }
+      return data || {};
+    } catch (err) {
+      OverlayLogger.warn('[youtube-sync] Request failed:', err);
+      return {};
+    }
+  }, []);
+
+  const triggerYoutubeTitleSyncRef = useRef(triggerYoutubeTitleSync);
+  useEffect(() => {
+    triggerYoutubeTitleSyncRef.current = triggerYoutubeTitleSync;
+  }, [triggerYoutubeTitleSync]);
+
+  // Twitch EventSub WebSocket Listener for Outgoing Raids (channel.raid) + Live Title Changes (channel.update)
   useEffect(() => {
     const token = settings.twitchToken;
     const broadcasterId = settings.twitchBroadcasterId;
     if (!token || !broadcasterId) return;
+    if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('preview') === '1') {
+      return;
+    }
 
     let ws: WebSocket | null = null;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    let fallbackPollTimer: ReturnType<typeof setInterval> | null = null;
     let isCleanedUp = false;
+
+    const clientId = (settings.twitchClientId || API_KEYS.TWITCH_CLIENT_ID || '').trim();
 
     const connectEventSub = (url = 'wss://eventsub.wss.twitch.tv/ws') => {
       if (isCleanedUp) return;
@@ -1931,7 +1977,7 @@ function OverlayPage() {
       try {
         ws = new WebSocket(url);
       } catch (err) {
-        OverlayLogger.warn('[twitch-raid] EventSub WebSocket init failed:', err);
+        OverlayLogger.warn('[twitch-eventsub] EventSub WebSocket init failed:', err);
         return;
       }
 
@@ -1945,30 +1991,32 @@ function OverlayPage() {
             const sessionId = data?.payload?.session?.id;
             if (!sessionId) return;
 
-            const subRes = await fetch('https://api.twitch.tv/helix/eventsub/subscriptions', {
-              method: 'POST',
-              headers: {
-                'Authorization': `Bearer ${token}`,
-                'Client-Id': API_KEYS.TWITCH_CLIENT_ID,
-                'Content-Type': 'application/json',
-              },
-              body: JSON.stringify({
-                type: 'channel.raid',
-                version: '1',
-                condition: {
-                  from_broadcaster_user_id: String(broadcasterId),
+            const subscribeEventSub = (type: string, version: string, condition: Record<string, string>) =>
+              fetch('https://api.twitch.tv/helix/eventsub/subscriptions', {
+                method: 'POST',
+                headers: {
+                  'Authorization': `Bearer ${token}`,
+                  'Client-Id': clientId,
+                  'Content-Type': 'application/json',
                 },
-                transport: {
-                  method: 'websocket',
-                  session_id: sessionId,
-                },
-              }),
-            });
+                body: JSON.stringify({
+                  type,
+                  version,
+                  condition,
+                  transport: { method: 'websocket', session_id: sessionId },
+                }),
+              });
 
-            if (subRes.ok || subRes.status === 409) {
+            const [raidRes, updateRes] = await Promise.allSettled([
+              subscribeEventSub('channel.raid', '1', { from_broadcaster_user_id: String(broadcasterId) }),
+              subscribeEventSub('channel.update', '2', { broadcaster_user_id: String(broadcasterId) }),
+            ]);
+
+            if (raidRes.status === 'fulfilled' && (raidRes.value.ok || raidRes.value.status === 409)) {
               OverlayLogger.overlay(`[twitch-raid] EventSub subscribed to outgoing raids (from_broadcaster_user_id=${broadcasterId})`);
-            } else {
-              OverlayLogger.warn(`[twitch-raid] EventSub subscription returned HTTP ${subRes.status}`);
+            }
+            if (updateRes.status === 'fulfilled' && (updateRes.value.ok || updateRes.value.status === 409)) {
+              OverlayLogger.overlay(`[youtube-sync] EventSub subscribed to Twitch channel.update (${broadcasterId})`);
             }
           } else if (msgType === 'notification' && data?.metadata?.subscription_type === 'channel.raid') {
             const ev = data?.payload?.event;
@@ -1979,6 +2027,18 @@ function OverlayPage() {
               const targetUser = ev?.to_broadcaster_user_name || ev?.to_broadcaster_user_login || undefined;
               OverlayLogger.overlay(`[twitch-raid] EventSub outgoing raid confirmed: ${ev?.from_broadcaster_user_login} -> ${targetUser} (${ev?.viewers ?? 0} viewers)`);
               await handleAutoStopStreamOnRaidRef.current?.(targetUser);
+            }
+          } else if (msgType === 'notification' && data?.metadata?.subscription_type === 'channel.update') {
+            const ev = data?.payload?.event;
+            const updatedBroadcasterId = String(ev?.broadcaster_user_id || '');
+            const updatedTitle = typeof ev?.title === 'string' ? ev.title.trim() : '';
+            if (updatedBroadcasterId === String(broadcasterId) && updatedTitle) {
+              OverlayLogger.overlay(`[youtube-sync] Twitch channel.update detected: "${updatedTitle}"`);
+              if (seSettingsRef.current.youtubeTitleSyncEnabled && seSettingsRef.current.youtubeConnected) {
+                await triggerYoutubeTitleSync('eventsub_channel_update', updatedTitle);
+              } else {
+                lastSeenTwitchTitleRef.current = updatedTitle;
+              }
             }
           } else if (msgType === 'session_reconnect') {
             const reconnectUrl = data?.payload?.session?.reconnect_url;
@@ -1991,7 +2051,7 @@ function OverlayPage() {
             }
           }
         } catch (err) {
-          OverlayLogger.warn('[twitch-raid] EventSub message parse error:', err);
+          OverlayLogger.warn('[twitch-eventsub] EventSub message parse error:', err);
         }
       };
 
@@ -2007,12 +2067,36 @@ function OverlayPage() {
 
     connectEventSub();
 
+    // Lightweight client-side Twitch Helix title safety check (0 Vercel CPU unless title actually changes)
+    const checkTwitchTitleFallback = async () => {
+      if (isCleanedUp) return;
+      const cfg = seSettingsRef.current;
+      if (!cfg?.youtubeTitleSyncEnabled || !cfg?.youtubeConnected) return;
+      try {
+        const res = await fetch(`https://api.twitch.tv/helix/channels?broadcaster_id=${encodeURIComponent(broadcasterId)}`, {
+          headers: {
+            'Authorization': `Bearer ${token}`,
+            'Client-Id': clientId,
+          },
+        });
+        if (!res.ok) return;
+        const json = await res.json().catch(() => null);
+        const liveTitle = typeof json?.data?.[0]?.title === 'string' ? json.data[0].title.trim() : '';
+        if (liveTitle && liveTitle !== lastSeenTwitchTitleRef.current) {
+          await triggerYoutubeTitleSync('helix_poll', liveTitle);
+        }
+      } catch {}
+    };
+
+    fallbackPollTimer = setInterval(checkTwitchTitleFallback, 90000);
+
     return () => {
       isCleanedUp = true;
       if (reconnectTimer) clearTimeout(reconnectTimer);
+      if (fallbackPollTimer) clearInterval(fallbackPollTimer);
       try { ws?.close(); } catch {}
     };
-  }, [settings.twitchToken, settings.twitchBroadcasterId]);
+  }, [settings.twitchToken, settings.twitchBroadcasterId, settings.twitchClientId, triggerYoutubeTitleSync]);
 
   // Direct Twitch IRC Chat Listener for !so & !shoutout commands
   // Connects via Twitch WebSocket IRC (wss://irc-ws.chat.twitch.tv:443) using anonymous access
@@ -3717,6 +3801,21 @@ function OverlayPage() {
                 manualOverrideUntilRef.current = 0;
                 lastLoggedStateRef.current.currentScene = pickedStartScene;
                 lastBitrateStateRef.current = null;
+              }
+
+              // Sync current Twitch title onto YouTube live broadcast once RTMP Auto-Start spins up
+              if (seSettingsRef.current.youtubeTitleSyncEnabled && seSettingsRef.current.youtubeConnected) {
+                setTimeout(async () => {
+                  if (!isActive) return;
+                  const first = await triggerYoutubeTitleSyncRef.current('obs_go_live');
+                  if (first?.noBroadcast) {
+                    setTimeout(() => {
+                      if (isActive) {
+                        triggerYoutubeTitleSyncRef.current('obs_go_live_retry');
+                      }
+                    }, 15000);
+                  }
+                }, 8000);
               }
             } else if (wasStreaming) {
               startingCheckStartRef.current = 0;
