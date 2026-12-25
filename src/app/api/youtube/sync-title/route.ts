@@ -4,10 +4,11 @@ import { loadLatestOverlaySettings, persistOverlaySettings } from '@/lib/server-
 import {
   fetchAuthoritativeTwitchTitle,
   findActiveOrUpcomingYoutubeBroadcast,
+  formatYoutubeTitleFromTwitch,
   getValidYoutubeAccessToken,
-  sanitizeYoutubeTitle,
   updateYoutubeBroadcastTitle,
 } from '@/lib/youtube-oauth';
+import { normalizeYoutubeTitleReplacements } from '@/lib/youtube-title-transform';
 import { DEFAULT_OVERLAY_SETTINGS } from '@/types/settings';
 
 export const dynamic = 'force-dynamic';
@@ -18,8 +19,16 @@ export async function POST(request: NextRequest) {
     const body = await request.json().catch(() => ({} as Record<string, unknown>));
     const force = Boolean(body?.force) && isAdmin;
     const manualTitle = typeof body?.overrideTitle === 'string' && isAdmin ? body.overrideTitle : null;
+    const bodyReplacements =
+      isAdmin && Array.isArray(body?.replacements)
+        ? normalizeYoutubeTitleReplacements(body.replacements)
+        : null;
 
     const settings = (await loadLatestOverlaySettings()) || { ...DEFAULT_OVERLAY_SETTINGS };
+    const replacementRules = bodyReplacements ?? settings.youtubeTitleReplacements;
+    const persistBase = bodyReplacements
+      ? { ...settings, youtubeTitleReplacements: bodyReplacements }
+      : settings;
 
     if (!settings.youtubeTitleSyncEnabled && !isAdmin) {
       return NextResponse.json(
@@ -48,10 +57,10 @@ export async function POST(request: NextRequest) {
       rawTitle = twitchRes.title;
     }
 
-    const sanitizedTitle = sanitizeYoutubeTitle(rawTitle);
+    const sanitizedTitle = formatYoutubeTitleFromTwitch(rawTitle, replacementRules);
     if (!sanitizedTitle) {
       return NextResponse.json(
-        { success: false, error: 'Twitch title was empty after formatting.' },
+        { success: false, error: 'YouTube title was empty after applying formatting / word replacements.' },
         { status: 400 }
       );
     }
@@ -60,7 +69,7 @@ export async function POST(request: NextRequest) {
     if ('error' in tokenResult) {
       const nextStatus = `⚠️ ${tokenResult.error}`;
       await persistOverlaySettings({
-        ...settings,
+        ...persistBase,
         ...(tokenResult.invalidGrant ? { youtubeConnected: false } : {}),
         youtubeLastSyncStatus: nextStatus,
         youtubeLastSyncedAt: Date.now(),
@@ -78,7 +87,7 @@ export async function POST(request: NextRequest) {
     if (lookupError) {
       const nextStatus = `⚠️ YouTube lookup failed: ${lookupError}`;
       await persistOverlaySettings({
-        ...settings,
+        ...persistBase,
         youtubeLastSyncStatus: nextStatus,
         youtubeLastSyncedAt: Date.now(),
       });
@@ -88,7 +97,7 @@ export async function POST(request: NextRequest) {
     if (!broadcast) {
       const msg = 'No active or upcoming YouTube live stream found right now (start your stream in OBS or schedule one in Studio).';
       await persistOverlaySettings({
-        ...settings,
+        ...persistBase,
         youtubeLastSyncStatus: `⏳ ${msg}`,
         youtubeLastSyncedAt: Date.now(),
       });
@@ -125,7 +134,7 @@ export async function POST(request: NextRequest) {
     if (!updateRes.success) {
       const errText = updateRes.error || 'Failed to update YouTube broadcast title';
       await persistOverlaySettings({
-        ...settings,
+        ...persistBase,
         youtubeLastSyncStatus: `❌ ${errText}`,
         youtubeLastSyncedAt: Date.now(),
       });
@@ -138,7 +147,7 @@ export async function POST(request: NextRequest) {
       : `✅ Synced (${lifeStatus}): "${sanitizedTitle}"`;
 
     await persistOverlaySettings({
-      ...settings,
+      ...persistBase,
       youtubeLastSyncedTitle: sanitizedTitle,
       youtubeLastSyncedBroadcastId: broadcast.id,
       youtubeLastSyncedAt: Date.now(),
@@ -160,3 +169,4 @@ export async function POST(request: NextRequest) {
     );
   }
 }
+

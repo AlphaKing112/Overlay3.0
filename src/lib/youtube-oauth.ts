@@ -3,6 +3,7 @@ import { kv } from '@vercel/kv';
 import { OverlayLogger } from '@/lib/logger';
 import { API_KEYS } from '@/utils/overlay-constants';
 import { OverlaySettings } from '@/types/settings';
+export { sanitizeYoutubeTitle, formatYoutubeTitleFromTwitch } from '@/lib/youtube-title-transform';
 
 const YOUTUBE_SECRETS_KV_KEY = 'youtube_oauth_secrets';
 
@@ -121,16 +122,6 @@ export function verifySignedOAuthState(
   } catch {
     return { valid: false, returnTo: '/settings' };
   }
-}
-
-export function sanitizeYoutubeTitle(rawTitle: string): string {
-  // YouTube forbids '<' and '>' characters in titles and limits titles to 100 characters
-  const cleaned = String(rawTitle || '')
-    .replace(/[<>]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-  if (!cleaned) return '';
-  return cleaned.length > 100 ? cleaned.slice(0, 97).trimEnd() + '...' : cleaned;
 }
 
 export async function getValidYoutubeAccessToken(): Promise<{
@@ -433,3 +424,4 @@ export async function fetchAuthoritativeTwitchTitle(
     return { title: null, error: err instanceof Error ? err.message : 'Twitch fetch error' };
   }
 }
+

@@ -4,7 +4,8 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { authenticatedFetch } from '@/lib/client-auth';
-import { OverlaySettings, DEFAULT_OVERLAY_SETTINGS, type UrlItem } from '@/types/settings';
+import { OverlaySettings, DEFAULT_OVERLAY_SETTINGS, type UrlItem, type YoutubeTitleReplacementRule } from '@/types/settings';
+import { formatYoutubeTitleFromTwitch, sanitizeYoutubeTitle } from '@/lib/youtube-title-transform';
 import { API_KEYS } from '@/utils/overlay-constants';
 import { AdminShell, CollapsibleSection, type AdminNavCategory, type AdminNavSection } from '@/components/AdminShell';
 import { OverlayPreviewModal } from '@/components/OverlayPreviewModal';
@@ -30,6 +31,9 @@ export default function SettingsConfigPage() {
   const [ytSavingConfig, setYtSavingConfig] = useState(false);
   const [ytSyncingNow, setYtSyncingNow] = useState(false);
   const [ytActionFeedback, setYtActionFeedback] = useState<{ success?: boolean; message?: string } | null>(null);
+  const [ytPreviewInput, setYtPreviewInput] = useState('');
+  const [ytFetchingLiveTitle, setYtFetchingLiveTitle] = useState(false);
+  const ytInitialPreviewFetchedRef = useRef(false);
   const [isNavigatingToDashboard, setIsNavigatingToDashboard] = useState(false);
   const [showOverlayPreview, setShowOverlayPreview] = useState(false);
   const [mapFormat, setMapFormat] = useState<'1080p' | '1080x1920' | 'fill'>('1080p');
@@ -97,7 +101,7 @@ export default function SettingsConfigPage() {
     { id: 'gps', title: 'GPS, Map & Speed', icon: '🗺️', category: 'gps', keywords: 'minimap zoom scale resolution hud full map' },
     { id: 'rotators', title: 'Rotators & Alerts', icon: '🎨', category: 'timings', keywords: 'social loop shoutout duration fade time clock' },
     { id: 'apikeys', title: 'API Keys & Tokens', icon: '🔑', category: 'keys', badgeText: `${configuredKeysCount}/6`, keywords: 'rtirl locationiq openweathermap pulsoid belabox streamelements twitch' },
-    { id: 'youtube', title: 'YouTube Title Sync', icon: '📺', category: 'keys', isActive: Boolean(settings.youtubeTitleSyncEnabled && settings.youtubeConnected), keywords: 'youtube title sync twitch google oauth broadcast live' },
+    { id: 'youtube', title: 'YouTube Title Sync', icon: '📺', category: 'keys', isActive: Boolean(settings.youtubeTitleSyncEnabled && settings.youtubeConnected), keywords: 'youtube title sync twitch google oauth broadcast live replace word swap filter text' },
     { id: 'pic', title: 'Snapshot (!pic)', icon: '📸', category: 'commands', isActive: settings.picCommandEnabled ?? true, keywords: 'discord webhook snapshot picture points cooldown' },
     { id: 'clip', title: 'Stream Clipping (!clip)', icon: '🎬', category: 'commands', isActive: settings.clipCommandEnabled ?? true, keywords: 'discord replay buffer twitch clip points duration' },
   ];
@@ -326,7 +330,10 @@ export default function SettingsConfigPage() {
     try {
       const res = await authenticatedFetch('/api/youtube/sync-title', {
         method: 'POST',
-        body: JSON.stringify({ force: true }),
+        body: JSON.stringify({
+          force: true,
+          replacements: settings.youtubeTitleReplacements || [],
+        }),
       });
       const data = await res.json().catch(() => ({}));
       if (data.success) {
@@ -370,6 +377,32 @@ export default function SettingsConfigPage() {
     setToast({ type: 'saved', message: '⚡ API Keys auto-populated & saved from environment!' });
     setTimeout(() => setToast(null), 3000);
   };
+
+  const fetchTwitchPreviewTitle = useCallback(async (token?: string, broadcasterId?: string, customClientId?: string) => {
+    const t = (token || settings.twitchToken || '').trim();
+    const bid = (broadcasterId || settings.twitchBroadcasterId || '').trim();
+    const cid = (customClientId || settings.twitchClientId || API_KEYS.TWITCH_CLIENT_ID || '').trim();
+    if (!t || !bid || !cid) return;
+    setYtFetchingLiveTitle(true);
+    try {
+      const res = await fetch(`https://api.twitch.tv/helix/channels?broadcaster_id=${encodeURIComponent(bid)}`, {
+        headers: { Authorization: `Bearer ${t}`, 'Client-Id': cid },
+      });
+      if (!res.ok) return;
+      const data = await res.json().catch(() => null);
+      const liveTitle = typeof data?.data?.[0]?.title === 'string' ? data.data[0].title : '';
+      if (liveTitle) setYtPreviewInput(liveTitle);
+    } catch {} finally {
+      setYtFetchingLiveTitle(false);
+    }
+  }, [settings.twitchToken, settings.twitchBroadcasterId, settings.twitchClientId]);
+
+  useEffect(() => {
+    if (!ytInitialPreviewFetchedRef.current && settings.twitchToken && settings.twitchBroadcasterId) {
+      ytInitialPreviewFetchedRef.current = true;
+      fetchTwitchPreviewTitle(settings.twitchToken, settings.twitchBroadcasterId, settings.twitchClientId);
+    }
+  }, [settings.twitchToken, settings.twitchBroadcasterId, settings.twitchClientId, fetchTwitchPreviewTitle]);
 
   // Auto-save handler
   const handleSettingsChange = useCallback(async (updates: Partial<OverlaySettings>) => {
@@ -1879,16 +1912,231 @@ export default function SettingsConfigPage() {
                       <span style={{ fontSize: '0.8em', color: '#4ade80' }}>● Saved securely</span>
                     )}
                   </label>
-                  <input
-                    type="password"
-                    placeholder={ytHasClientSecret ? 'Saved securely — leave blank to keep existing' : 'GOCSPX-...'}
-                    className="text-input"
-                    value={ytClientSecret}
-                    onChange={(e) => setYtClientSecret(e.target.value)}
-                    style={{ width: '100%', fontFamily: 'monospace', marginTop: '4px' }}
-                  />
+                    <input
+                      type="password"
+                      placeholder={ytHasClientSecret ? 'Saved securely — leave blank to keep existing' : 'GOCSPX-...'}
+                      className="text-input"
+                      value={ytClientSecret}
+                      onChange={(e) => setYtClientSecret(e.target.value)}
+                      style={{ width: '100%', fontFamily: 'monospace', marginTop: '4px' }}
+                    />
+                  </div>
                 </div>
-              </div>
+
+                {/* Twitch -> YouTube Word / Phrase Replacements */}
+                <div
+                  style={{
+                    background: 'rgba(255, 255, 255, 0.03)',
+                    border: '1px solid rgba(255, 255, 255, 0.1)',
+                    borderRadius: '10px',
+                    padding: '14px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '12px',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
+                    <div>
+                      <div style={{ fontWeight: 700, fontSize: '0.92em', color: '#f8fafc' }}>
+                        🪄 Word Replacements (Twitch → YouTube)
+                      </div>
+                      <div style={{ fontSize: '0.78em', opacity: 0.72, marginTop: '2px' }}>
+                        Automatically swap or remove words/tags from your Twitch title before sending it to YouTube (leave &ldquo;Replace with&rdquo; blank to delete a word like <code>!clip</code> or <code>@Lazesk</code>).
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-small"
+                      onClick={() => {
+                        const existing = settings.youtubeTitleReplacements || [];
+                        const next: YoutubeTitleReplacementRule[] = [
+                          ...existing,
+                          {
+                            id: `yt_rule_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                            find: '',
+                            replaceWith: '',
+                            matchWholeWord: true,
+                          },
+                        ];
+                        handleSettingsChange({ youtubeTitleReplacements: next });
+                      }}
+                    >
+                      + Add Replacement
+                    </button>
+                  </div>
+
+                  {(settings.youtubeTitleReplacements || []).length === 0 ? (
+                    <div
+                      style={{
+                        fontSize: '0.8em',
+                        opacity: 0.65,
+                        padding: '10px 12px',
+                        borderRadius: '8px',
+                        background: 'rgba(0, 0, 0, 0.22)',
+                        border: '1px dashed rgba(255, 255, 255, 0.12)',
+                      }}
+                    >
+                      No replacement rules added yet. Click <strong>+ Add Replacement</strong> to replace a word (for example: <code>Twitch</code> → <code>YouTube</code>, or remove <code>!clip</code>).
+                    </div>
+                  ) : (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                      {(settings.youtubeTitleReplacements || []).map((rule) => {
+                        const updateRule = (patch: Partial<YoutubeTitleReplacementRule>) => {
+                          const next = (settings.youtubeTitleReplacements || []).map((item) =>
+                            item.id === rule.id ? { ...item, ...patch } : item
+                          );
+                          handleSettingsChange({ youtubeTitleReplacements: next });
+                        };
+                        const deleteRule = () => {
+                          const next = (settings.youtubeTitleReplacements || []).filter((item) => item.id !== rule.id);
+                          handleSettingsChange({ youtubeTitleReplacements: next });
+                        };
+
+                        return (
+                          <div
+                            key={rule.id}
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: '8px',
+                              flexWrap: 'wrap',
+                              background: 'rgba(0, 0, 0, 0.28)',
+                              border: '1px solid rgba(255, 255, 255, 0.08)',
+                              borderRadius: '8px',
+                              padding: '8px 10px',
+                            }}
+                          >
+                            <input
+                              type="text"
+                              className="text-input"
+                              placeholder="Word in Twitch title (e.g. Twitch)"
+                              value={rule.find}
+                              maxLength={100}
+                              onChange={(e) => updateRule({ find: e.target.value })}
+                              style={{ flex: '1 1 150px', minWidth: '130px', margin: 0 }}
+                            />
+                            <span style={{ opacity: 0.65, fontWeight: 700, fontSize: '0.9em' }}>→</span>
+                            <input
+                              type="text"
+                              className="text-input"
+                              placeholder="YouTube word (empty = remove)"
+                              value={rule.replaceWith}
+                              maxLength={100}
+                              onChange={(e) => updateRule({ replaceWith: e.target.value })}
+                              style={{ flex: '1 1 150px', minWidth: '130px', margin: 0 }}
+                            />
+                            <label
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '5px',
+                                fontSize: '0.78em',
+                                opacity: 0.85,
+                                cursor: 'pointer',
+                                userSelect: 'none',
+                                whiteSpace: 'nowrap',
+                              }}
+                              title="Only replace exact standalone words/tags instead of inside other words"
+                            >
+                              <input
+                                type="checkbox"
+                                checked={rule.matchWholeWord !== false}
+                                onChange={(e) => updateRule({ matchWholeWord: e.target.checked })}
+                              />
+                              Exact word
+                            </label>
+                            <button
+                              type="button"
+                              className="btn btn-danger btn-small"
+                              onClick={deleteRule}
+                              title="Remove this replacement rule"
+                              style={{ padding: '4px 8px' }}
+                            >
+                              ✕
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {/* Live Title Preview */}
+                  {(() => {
+                    const sampleInput =
+                      ytPreviewInput ||
+                      settings.youtubeLastSyncedTitle ||
+                      'NYC IRL - Live on Twitch !clip @Lazesk';
+                    const transformed = formatYoutubeTitleFromTwitch(
+                      sampleInput,
+                      settings.youtubeTitleReplacements
+                    );
+                    const hasRules = (settings.youtubeTitleReplacements || []).some((r) => r.find.trim().length > 0);
+                    const changed = hasRules && transformed !== sanitizeYoutubeTitle(sampleInput);
+
+                    return (
+                      <div
+                        style={{
+                          background: 'rgba(15, 23, 42, 0.55)',
+                          border: '1px solid rgba(255, 255, 255, 0.08)',
+                          borderRadius: '8px',
+                          padding: '10px 12px',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: '6px',
+                          fontSize: '0.8em',
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '6px' }}>
+                          <span style={{ fontWeight: 700, color: '#cbd5e1' }}>
+                            👀 Live YouTube Title Preview
+                          </span>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                            {changed && (
+                              <span
+                                style={{
+                                  fontSize: '0.85em',
+                                  padding: '1px 7px',
+                                  borderRadius: '999px',
+                                  background: 'rgba(34, 197, 94, 0.16)',
+                                  border: '1px solid rgba(34, 197, 94, 0.35)',
+                                  color: '#86efac',
+                                  fontWeight: 700,
+                                }}
+                              >
+                                Modified for YouTube
+                              </span>
+                            )}
+                            {settings.twitchToken && settings.twitchBroadcasterId && (
+                              <button
+                                type="button"
+                                className="btn btn-secondary btn-small"
+                                onClick={() => fetchTwitchPreviewTitle()}
+                                disabled={ytFetchingLiveTitle}
+                                style={{ padding: '2px 8px', fontSize: '0.88em' }}
+                              >
+                                {ytFetchingLiveTitle ? '⏳' : '↻ Load Twitch Title'}
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                        <input
+                          type="text"
+                          className="text-input"
+                          placeholder="Type or load a Twitch title to test..."
+                          value={ytPreviewInput}
+                          onChange={(e) => setYtPreviewInput(e.target.value)}
+                          style={{ width: '100%', fontSize: '0.92em', padding: '5px 8px', margin: 0 }}
+                        />
+                        <div style={{ color: '#e2e8f0', lineHeight: 1.45, wordBreak: 'break-word' }}>
+                          <span style={{ opacity: 0.65 }}>YouTube result ({transformed.length}/100): </span>
+                          <strong style={{ color: '#fca5a5' }}>
+                            {transformed || '(empty title — add words or adjust rules)'}
+                          </strong>
+                        </div>
+                      </div>
+                    );
+                  })()}
+                </div>
 
               {/* Action Buttons */}
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>

@@ -79,6 +79,13 @@ export interface CommandConfigItem {
   aliases: string[];
 }
 
+export interface YoutubeTitleReplacementRule {
+  id: string;
+  find: string;
+  replaceWith: string;
+  matchWholeWord?: boolean;
+}
+
 export interface OverlaySettings {
   shoutout?: ShoutoutData | null;
   shoutoutAnnouncementTemplate?: string;
@@ -373,6 +380,7 @@ export interface OverlaySettings {
   youtubeLastSyncedBroadcastId?: string;
   youtubeLastSyncedAt?: number;
   youtubeLastSyncStatus?: string;
+  youtubeTitleReplacements?: YoutubeTitleReplacementRule[];
 
   // Subathon / Stream Countdown Timer
   showCountdown?: boolean;
@@ -719,6 +727,7 @@ export const DEFAULT_OVERLAY_SETTINGS: OverlaySettings = {
   youtubeLastSyncedBroadcastId: '',
   youtubeLastSyncedAt: 0,
   youtubeLastSyncStatus: '',
+  youtubeTitleReplacements: [],
   showCountdown: false,
   countdownTitle: 'SUBATHON',
   countdownStartSeconds: 3600,
@@ -743,8 +752,8 @@ export const DEFAULT_OVERLAY_SETTINGS: OverlaySettings = {
 };
 
 // Valid settings schema for validation
-// Note: 'todos', 'urls', 'donationGoals', 'shoutout', 'obsStreamCommandSignal', 'obsSceneSwitchSignal', 'obsSourceToggleSignal', 'obsSourceRemoveSignal', 'noalbsCommandsList', and 'countdownLastAddEvent' are handled separately in the validator as they are objects/arrays
-export const SETTINGS_CONFIG: Record<Exclude<keyof OverlaySettings, 'todos' | 'urls' | 'donationGoals' | 'shoutout' | 'obsStreamCommandSignal' | 'obsSceneSwitchSignal' | 'obsSourceToggleSignal' | 'obsSourceRemoveSignal' | 'noalbsCommandsList' | 'countdownLastAddEvent'>, 'boolean' | 'string' | 'number'> = {
+// Note: 'todos', 'urls', 'donationGoals', 'shoutout', 'obsStreamCommandSignal', 'obsSceneSwitchSignal', 'obsSourceToggleSignal', 'obsSourceRemoveSignal', 'noalbsCommandsList', 'countdownLastAddEvent', and 'youtubeTitleReplacements' are handled separately in the validator as they are objects/arrays
+export const SETTINGS_CONFIG: Record<Exclude<keyof OverlaySettings, 'todos' | 'urls' | 'donationGoals' | 'shoutout' | 'obsStreamCommandSignal' | 'obsSceneSwitchSignal' | 'obsSourceToggleSignal' | 'obsSourceRemoveSignal' | 'noalbsCommandsList' | 'countdownLastAddEvent' | 'youtubeTitleReplacements'>, 'boolean' | 'string' | 'number'> = {
   shoutoutAnnouncementTemplate: 'string',
   shoutoutX: 'number',
   shoutoutY: 'number',

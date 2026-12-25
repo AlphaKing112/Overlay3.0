@@ -2,6 +2,7 @@
 
 import { OverlaySettings, DEFAULT_OVERLAY_SETTINGS, SETTINGS_CONFIG, TodoItem, UrlItem, CommandConfigItem } from '@/types/settings';
 import { isValidUrlResolution, isSafeCustomUrl, clampUrlScale, clampUrlOffset } from '@/utils/url-utils';
+import { normalizeYoutubeTitleReplacements } from '@/lib/youtube-title-transform';
 
 export const VALID_SETTINGS_KEYS = new Set<string>([
   ...Object.keys(DEFAULT_OVERLAY_SETTINGS),
@@ -16,6 +17,7 @@ export const VALID_SETTINGS_KEYS = new Set<string>([
   'obsSourceRemoveSignal',
   'noalbsCommandsList',
   'countdownLastAddEvent',
+  'youtubeTitleReplacements',
   'settings'
 ]);
 
@@ -232,6 +234,16 @@ export function validateAndSanitizeSettings(input: unknown): OverlaySettings {
         }
       }
       cleanSettings.noalbsCommandsList = validCmds;
+    }
+  }
+
+  // Validate youtubeTitleReplacements array
+  if (settings.youtubeTitleReplacements !== undefined) {
+    if (Array.isArray(settings.youtubeTitleReplacements)) {
+      cleanSettings.youtubeTitleReplacements = normalizeYoutubeTitleReplacements(settings.youtubeTitleReplacements);
+    } else {
+      console.warn('Invalid type for youtubeTitleReplacements: expected array');
+      rejectedKeys.push('youtubeTitleReplacements');
     }
   }
 
@@ -706,6 +718,7 @@ export function validateAndSanitizeSettings(input: unknown): OverlaySettings {
     youtubeLastSyncedBroadcastId: typeof cleanSettings.youtubeLastSyncedBroadcastId === 'string' ? cleanSettings.youtubeLastSyncedBroadcastId.slice(0, 128) : DEFAULT_OVERLAY_SETTINGS.youtubeLastSyncedBroadcastId,
     youtubeLastSyncedAt: typeof cleanSettings.youtubeLastSyncedAt === 'number' ? Math.max(0, cleanSettings.youtubeLastSyncedAt) : DEFAULT_OVERLAY_SETTINGS.youtubeLastSyncedAt,
     youtubeLastSyncStatus: typeof cleanSettings.youtubeLastSyncStatus === 'string' ? cleanSettings.youtubeLastSyncStatus.slice(0, 300) : DEFAULT_OVERLAY_SETTINGS.youtubeLastSyncStatus,
+    youtubeTitleReplacements: Array.isArray(cleanSettings.youtubeTitleReplacements) ? cleanSettings.youtubeTitleReplacements : DEFAULT_OVERLAY_SETTINGS.youtubeTitleReplacements,
     showCountdown: typeof cleanSettings.showCountdown === 'boolean' ? cleanSettings.showCountdown : DEFAULT_OVERLAY_SETTINGS.showCountdown,
     countdownTitle: typeof cleanSettings.countdownTitle === 'string' ? cleanSettings.countdownTitle.slice(0, 60) : DEFAULT_OVERLAY_SETTINGS.countdownTitle,
     countdownStartSeconds: typeof cleanSettings.countdownStartSeconds === 'number' ? Math.max(0, Math.min(8640000, Math.round(cleanSettings.countdownStartSeconds))) : DEFAULT_OVERLAY_SETTINGS.countdownStartSeconds,

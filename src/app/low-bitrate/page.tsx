@@ -322,7 +322,10 @@ function LowBitrateContent() {
       const res = await fetch('/api/youtube/sync-title', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ force: true }),
+        body: JSON.stringify({
+          force: true,
+          replacements: settings.youtubeTitleReplacements || [],
+        }),
       });
       const data = await res.json().catch(() => ({}));
       if (data.success) {
@@ -4498,6 +4501,11 @@ function LowBitrateContent() {
                       <span style={{ fontSize: '0.72rem', background: settings.youtubeConnected && settings.youtubeTitleSyncEnabled ? 'rgba(34, 197, 94, 0.15)' : 'rgba(255, 255, 255, 0.08)', color: settings.youtubeConnected && settings.youtubeTitleSyncEnabled ? '#4ade80' : '#94a3b8', border: `1px solid ${settings.youtubeConnected && settings.youtubeTitleSyncEnabled ? 'rgba(34, 197, 94, 0.3)' : 'rgba(255,255,255,0.12)'}`, padding: '1px 6px', borderRadius: '4px', fontWeight: 700 }}>
                         {settings.youtubeConnected ? (settings.youtubeTitleSyncEnabled ? '● AUTO-SYNC ON' : 'PAUSED') : 'SETUP NEEDED'}
                       </span>
+                      {(settings.youtubeTitleReplacements || []).some((r) => r.find.trim().length > 0) && (
+                        <span style={{ fontSize: '0.72rem', background: 'rgba(56, 189, 248, 0.14)', color: '#7dd3fc', border: '1px solid rgba(56, 189, 248, 0.3)', padding: '1px 6px', borderRadius: '4px', fontWeight: 600 }}>
+                          🪄 {(settings.youtubeTitleReplacements || []).filter((r) => r.find.trim().length > 0).length} word rule{(settings.youtubeTitleReplacements || []).filter((r) => r.find.trim().length > 0).length === 1 ? '' : 's'}
+                        </span>
+                      )}
                     </div>
                     <div style={{ fontSize: '0.78rem', opacity: 0.65 }}>
                       {settings.youtubeLastSyncStatus || 'Automatically syncs Twitch stream title changes to your YouTube broadcast'}
