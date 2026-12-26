@@ -97,7 +97,7 @@ export default function SettingsConfigPage() {
   ].filter((k) => Boolean(k && k.trim())).length;
 
   const settingsSections: AdminNavSection[] = [
-    { id: 'timings', title: 'Sync & Debounce', icon: '⏱️', category: 'timings', keywords: 'debounce save delay twitch subs sync polling interval' },
+    { id: 'timings', title: 'Sync & Debounce', icon: '⏱️', category: 'timings', keywords: 'debounce save delay twitch subs sync weather refresh minimap hide delay interval' },
     { id: 'apikeys', title: 'API Keys & Tokens', icon: '🔑', category: 'keys', badgeText: `${configuredKeysCount}/6`, keywords: 'rtirl locationiq openweathermap pulsoid belabox streamelements twitch' },
     { id: 'youtube', title: 'YouTube Live Sync', icon: '📺', category: 'youtube', isActive: Boolean(settings.youtubeTitleSyncEnabled && settings.youtubeConnected), keywords: 'youtube title sync twitch google oauth broadcast live schedule description auto end replace word swap' },
   ];
@@ -1113,6 +1113,44 @@ export default function SettingsConfigPage() {
                 />
                 <span style={{ fontSize: '0.75em', opacity: 0.6, marginTop: '4px', display: 'block' }}>
                   How often the overlay queries Twitch Helix API for latest sub points. (Default: 60s)
+                </span>
+              </div>
+
+              <div className="setting-group">
+                <label className="input-label" style={{ fontWeight: 'bold' }}>
+                  Weather Update Interval: <span style={{ color: '#38bdf8' }}>{settings.weatherUpdateInterval ?? 5} min</span>
+                </label>
+                <input
+                  type="range"
+                  min="1"
+                  max="30"
+                  step="1"
+                  value={settings.weatherUpdateInterval ?? 5}
+                  onChange={(e) => handleSettingsChange({ weatherUpdateInterval: parseInt(e.target.value) })}
+                  className="slider"
+                  style={{ width: '100%', marginTop: '8px' }}
+                />
+                <span style={{ fontSize: '0.75em', opacity: 0.6, marginTop: '4px', display: 'block' }}>
+                  How often live weather &amp; temperature refresh from OpenWeatherMap on the overlay. (Default: 5 min)
+                </span>
+              </div>
+
+              <div className="setting-group">
+                <label className="input-label" style={{ fontWeight: 'bold' }}>
+                  Minimap Hide Delay on Stop: <span style={{ color: '#fbbf24' }}>{settings.minimapHideDelay ?? 60} seconds</span>
+                </label>
+                <input
+                  type="range"
+                  min="5"
+                  max="180"
+                  step="5"
+                  value={settings.minimapHideDelay ?? 60}
+                  onChange={(e) => handleSettingsChange({ minimapHideDelay: parseInt(e.target.value) })}
+                  className="slider"
+                  style={{ width: '100%', marginTop: '8px' }}
+                />
+                <span style={{ fontSize: '0.75em', opacity: 0.6, marginTop: '4px', display: 'block' }}>
+                  Delay before auto movement minimap hides after stopping or losing GPS signal. (Default: 60s)
                 </span>
               </div>
             </div>

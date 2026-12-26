@@ -513,7 +513,7 @@ function OverlayPage() {
 
   // Minimap speed-based visibility tracking
   const lowSpeedStartTimeRef = useRef<number | null>(null); // Track when speed dropped below 5 km/h
-  const MINIMAP_HIDE_DELAY = 60000; // 1 minute - hide after low speed or no GPS updates
+  const minimapHideDelayMs = Math.max(5, Math.min(300, Number(settings.minimapHideDelay) || 60)) * 1000;
 
   // Speed and altitude staleness tracking
   // Track GPS timestamps (from payload), not reception times, so staleness works when stationary
@@ -572,7 +572,7 @@ function OverlayPage() {
   const updateMinimapVisibility = useCallback(() => {
     const now = Date.now();
     const timeSinceLastGps = lastGpsUpdateTime.current > 0 ? (now - lastGpsUpdateTime.current) : Infinity;
-    const isGpsStale = timeSinceLastGps > MINIMAP_HIDE_DELAY; // 1 minute without GPS updates
+    const isGpsStale = timeSinceLastGps > minimapHideDelayMs;
 
     clearTimer(minimapFadeTimeoutRef);
 
@@ -621,9 +621,9 @@ function OverlayPage() {
             lowSpeedStartTimeRef.current = now;
           }
 
-          // Check if 1 minute has passed since speed dropped
+          // Check if configured hide delay has passed since speed dropped
           const timeSinceLowSpeed = now - lowSpeedStartTimeRef.current;
-          if (timeSinceLowSpeed >= MINIMAP_HIDE_DELAY) {
+          if (timeSinceLowSpeed >= minimapHideDelayMs) {
             setMinimapVisible(false);
             setMinimapOpacity(0);
             speedReadingsRef.current = [];
@@ -656,7 +656,7 @@ function OverlayPage() {
       // Clear any pending fade timeout
       clearTimer(minimapFadeTimeoutRef);
     }
-  }, [settings.showMinimap, settings.minimapSpeedBased, minimapVisible]);
+  }, [settings.showMinimap, settings.minimapSpeedBased, minimapVisible, minimapHideDelayMs]);
 
   // Track the last locationDisplay value to detect actual changes
   const lastLocationDisplayRef = useRef<string | undefined>(undefined);
@@ -5033,14 +5033,15 @@ function OverlayPage() {
                 const locationElapsed = now - lastLocationTime.current;
                 const meetsDistance = movedMeters >= adaptiveLocationThreshold;
 
-                // Weather updates every 5 minutes regardless of movement
+                // Weather updates periodically based on Settings (default 5 minutes) regardless of movement
                 // Also fetch if we don't have weather data yet or weather is getting stale
+                const weatherUpdateIntervalMs = Math.max(1, Math.min(60, Number(settingsRef.current.weatherUpdateInterval) || 5)) * 60 * 1000;
                 const hasWeatherData = lastSuccessfulWeatherFetch.current > 0;
                 const weatherDataAge = hasWeatherData
                   ? now - lastSuccessfulWeatherFetch.current
                   : Infinity;
                 const shouldFetchWeather = lastWeatherTime.current === 0 ||
-                  weatherElapsed >= TIMERS.WEATHER_UPDATE_INTERVAL ||
+                  weatherElapsed >= weatherUpdateIntervalMs ||
                   !hasWeatherData || // Fetch if no weather data
                   weatherDataAge >= WEATHER_DATA_VALIDITY_TIMEOUT; // Fetch if weather is stale
 
@@ -5359,7 +5360,8 @@ function OverlayPage() {
     if (!effectiveOpenWeatherKey) return;
 
     const now = Date.now();
-    const isWeatherFresh = weather && lastSuccessfulWeatherFetch.current > 0 && (now - lastSuccessfulWeatherFetch.current) < TIMERS.WEATHER_UPDATE_INTERVAL;
+    const weatherUpdateIntervalMs = Math.max(1, Math.min(60, Number(settings.weatherUpdateInterval) || 5)) * 60 * 1000;
+    const isWeatherFresh = weather && lastSuccessfulWeatherFetch.current > 0 && (now - lastSuccessfulWeatherFetch.current) < weatherUpdateIntervalMs;
     if (isWeatherFresh || weatherFetchInProgress.current) return;
 
     const coords: [number, number] | null =
@@ -5397,6 +5399,7 @@ function OverlayPage() {
       });
   }, [
     settings.showWeather,
+    settings.weatherUpdateInterval,
     settings.openWeatherKey,
     settings.startLat,
     settings.startLon,
