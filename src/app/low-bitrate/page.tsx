@@ -392,7 +392,7 @@ function LowBitrateContent() {
     };
   }, [settings.youtubeConnected, checkYoutubeLiveStatus]);
 
-  // Re-check YouTube live status shortly after OBS starts or stops streaming
+  // Re-check YouTube live status (and enforce Auto-End if OBS stopped past grace delay) after OBS starts/stops streaming
   const prevObsStreamingForYtRef = useRef<boolean | null>(null);
   useEffect(() => {
     if (!settings.youtubeConnected) {
@@ -404,15 +404,36 @@ function LowBitrateContent() {
       return;
     }
     if (prevObsStreamingForYtRef.current !== isStreaming) {
+      const stoppedNow = prevObsStreamingForYtRef.current === true && !isStreaming;
       prevObsStreamingForYtRef.current = isStreaming;
-      const timer = setTimeout(() => {
+      const graceSec = Math.max(0, Number(settings.youtubeAutoEndGraceSeconds ?? 15));
+      const delayMs =
+        stoppedNow && settings.youtubeAutoEndOnObsStop
+          ? (graceSec === 0 ? 2500 : graceSec * 1000 + 1500)
+          : 9000;
+
+      const timer = setTimeout(async () => {
+        if (stoppedNow && settings.youtubeAutoEndOnObsStop) {
+          try {
+            const res = await fetch('/api/youtube/auto-schedule-check', {
+              method: 'POST',
+              credentials: 'include',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ trigger: 'switcher_obs_stop', endActiveIfLive: true }),
+            });
+            const data = await res.json().catch(() => null);
+            if (data?.autoEnded && data?.message) {
+              showToastRef.current?.(data.message, 'success');
+            }
+          } catch {}
+        }
         if (typeof document === 'undefined' || document.visibilityState === 'visible') {
           checkYoutubeLiveStatus(true);
         }
-      }, 9000);
+      }, delayMs);
       return () => clearTimeout(timer);
     }
-  }, [isStreaming, settings.youtubeConnected, checkYoutubeLiveStatus]);
+  }, [isStreaming, settings.youtubeConnected, settings.youtubeAutoEndOnObsStop, settings.youtubeAutoEndGraceSeconds, checkYoutubeLiveStatus]);
 
   const handleSyncYoutubeNow = async () => {
     setYtSyncingNow(true);
@@ -4981,6 +5002,23 @@ function LowBitrateContent() {
                         }}
                       >
                         {settings.youtubeAutoScheduleOnEnd ? '📅 Auto-Schedule On' : '📅 Auto-Schedule Off'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => saveSettingsUpdates({ youtubeAutoEndOnObsStop: !(settings.youtubeAutoEndOnObsStop ?? false) })}
+                        title="Automatically end active YouTube broadcast right after OBS stops streaming instead of waiting 2-5 min for YouTube Auto-Stop"
+                        style={{
+                          background: settings.youtubeAutoEndOnObsStop ? 'rgba(249, 115, 22, 0.18)' : 'rgba(255,255,255,0.05)',
+                          border: `1px solid ${settings.youtubeAutoEndOnObsStop ? 'rgba(249, 115, 22, 0.48)' : 'rgba(255,255,255,0.14)'}`,
+                          color: settings.youtubeAutoEndOnObsStop ? '#fdba74' : 'rgba(255,255,255,0.6)',
+                          padding: '6px 12px',
+                          borderRadius: '8px',
+                          cursor: 'pointer',
+                          fontSize: '0.8rem',
+                          fontWeight: 600,
+                        }}
+                      >
+                        {settings.youtubeAutoEndOnObsStop ? '🛑 Auto-End OBS Stop On' : '🛑 Auto-End OBS Stop Off'}
                       </button>
                       {ytLiveStatus?.lifeCycleStatus === 'ready' || ytLiveStatus?.lifeCycleStatus === 'created' ? (
                         <>

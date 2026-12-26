@@ -43,6 +43,8 @@ export interface ObsTelemetryStats {
   weather?: { temp: number; desc: string; feelsLike?: number; id?: number };
   location?: { primary: string; secondary?: string };
   timezone?: string;
+  lastStreamStartedAt?: number;
+  lastStreamStoppedAt?: number;
   updatedAt: number;
 }
 

@@ -3609,6 +3609,14 @@ function OverlayPage() {
     let isActive = true;
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
     let activeObs: OBSWebSocket | null = null;
+    let obsStopTimers: Array<ReturnType<typeof setTimeout>> = [];
+
+    const clearObsStopTimers = () => {
+      if (obsStopTimers.length > 0) {
+        obsStopTimers.forEach((t) => clearTimeout(t));
+        obsStopTimers = [];
+      }
+    };
 
     const scheduleRetry = () => {
       if (!isActive) return;
@@ -3784,6 +3792,7 @@ function OverlayPage() {
           if (lastLoggedStateRef.current.isStreaming !== isLive) {
             lastLoggedStateRef.current.isStreaming = isLive;
             if (isLive) {
+              clearObsStopTimers();
               appendObsLog('success', `[rtmp stream: 'simple_stream'] Connecting to RTMP destination...`);
               appendObsLog('success', `[rtmp stream: 'simple_stream'] Connection successful`);
               appendObsLog('success', `==== Streaming Start ====`);
@@ -3839,18 +3848,38 @@ function OverlayPage() {
                 }
               }
 
-              // Check after YouTube Auto-Stop delay to auto-schedule next broadcast when enabled
-              if (seSettingsRef.current.youtubeConnected && seSettingsRef.current.youtubeAutoScheduleOnEnd) {
-                for (const delayMs of [75000, 150000]) {
+              // Immediately end YouTube broadcast (with optional grace delay) when Auto-End on OBS Stop is enabled
+              clearObsStopTimers();
+              if (seSettingsRef.current.youtubeConnected && seSettingsRef.current.youtubeAutoEndOnObsStop) {
+                const graceSec = Math.max(0, Number(seSettingsRef.current.youtubeAutoEndGraceSeconds ?? 15));
+                const delayMs = graceSec === 0 ? 3500 : graceSec * 1000;
+                obsStopTimers.push(
                   setTimeout(() => {
                     if (!isActive || lastLoggedStateRef.current.isStreaming) return;
-                    if (!seSettingsRef.current.youtubeConnected || !seSettingsRef.current.youtubeAutoScheduleOnEnd) return;
+                    if (!seSettingsRef.current.youtubeConnected || !seSettingsRef.current.youtubeAutoEndOnObsStop) return;
                     fetch('/api/youtube/auto-schedule-check', {
                       method: 'POST',
                       headers: { 'Content-Type': 'application/json' },
-                      body: JSON.stringify({ trigger: 'obs_stream_stop' }),
+                      body: JSON.stringify({ trigger: 'obs_stream_stop', endActiveIfLive: true }),
                     }).catch(() => {});
-                  }, delayMs);
+                  }, delayMs)
+                );
+              }
+
+              // Fallback passive checks in case Auto-End is off and user relies on YouTube Auto-Stop
+              if (seSettingsRef.current.youtubeConnected && seSettingsRef.current.youtubeAutoScheduleOnEnd) {
+                for (const delayMs of [75000, 150000, 240000, 330000]) {
+                  obsStopTimers.push(
+                    setTimeout(() => {
+                      if (!isActive || lastLoggedStateRef.current.isStreaming) return;
+                      if (!seSettingsRef.current.youtubeConnected || !seSettingsRef.current.youtubeAutoScheduleOnEnd) return;
+                      fetch('/api/youtube/auto-schedule-check', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ trigger: 'obs_stream_stop' }),
+                      }).catch(() => {});
+                    }, delayMs)
+                  );
                 }
               }
             }
@@ -3973,6 +4002,7 @@ function OverlayPage() {
 
     return () => {
       isActive = false;
+      clearObsStopTimers();
       if (retryTimer) clearTimeout(retryTimer);
       if (activeObs) {
         disconnectObsSafely(activeObs);

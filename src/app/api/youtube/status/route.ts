@@ -1,11 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { kv } from '@vercel/kv';
 import { verifyAuth } from '@/lib/api-auth';
 import { loadLatestOverlaySettings, patchLatestOverlaySettings } from '@/lib/server-settings-store';
 import {
+  autoEndYoutubeStreamAfterObsStop,
   fetchYoutubeLiveDetectorStatus,
   getValidYoutubeAccessToken,
   tryAutoScheduleNextStreamOnEnd,
 } from '@/lib/youtube-oauth';
+import type { ObsTelemetryStats } from '@/types/obs-telemetry';
 import { DEFAULT_OVERLAY_SETTINGS } from '@/types/settings';
 
 export const dynamic = 'force-dynamic';
@@ -61,7 +64,51 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ ...status, error }, { status: 502 });
     }
 
-    // Track last seen active live broadcast so natural YouTube Auto-Stop completion can auto-schedule the next one
+    // Track last seen active live broadcast; also enforce Auto-End if OBS already stopped past the grace delay
+    if ((status.isLive || status.isStartingOrTesting) && settings.youtubeAutoEndOnObsStop) {
+      let obsTelem: ObsTelemetryStats | undefined =
+        typeof globalThis !== 'undefined'
+          ? (globalThis as { __cachedObsTelemetry?: ObsTelemetryStats }).__cachedObsTelemetry
+          : undefined;
+      if (!obsTelem) {
+        try {
+          obsTelem = (await kv.get<ObsTelemetryStats>('obs_telemetry')) || undefined;
+        } catch {}
+      }
+      const graceMs = Math.max(0, settings.youtubeAutoEndGraceSeconds ?? 15) * 1000;
+      const stoppedAt = obsTelem?.lastStreamStoppedAt || 0;
+      const startedAt = obsTelem?.lastStreamStartedAt || 0;
+      if (
+        obsTelem &&
+        !obsTelem.streaming &&
+        stoppedAt > startedAt &&
+        Date.now() - stoppedAt >= graceMs &&
+        Date.now() - stoppedAt < 10 * 60 * 1000
+      ) {
+        const autoEndRes = await autoEndYoutubeStreamAfterObsStop({
+          accessToken: tokenResult.accessToken,
+          verifyObsStillStopped: true,
+        });
+        if (autoEndRes.ended) {
+          const nextScheduled = autoEndRes.scheduled;
+          return NextResponse.json({
+            connected: true,
+            isLive: false,
+            isStartingOrTesting: false,
+            lifeCycleStatus: nextScheduled?.broadcastId ? 'ready' : 'offline',
+            broadcastId: nextScheduled?.broadcastId || undefined,
+            title: nextScheduled?.title || '',
+            privacyStatus: nextScheduled?.privacyStatus,
+            watchUrl: nextScheduled?.watchUrl,
+            studioUrl: nextScheduled?.studioUrl,
+            checkedAt: Date.now(),
+            cached: false,
+            autoScheduledNext: nextScheduled || undefined,
+          });
+        }
+      }
+    }
+
     if (status.isLive && status.broadcastId && settings.youtubeLastKnownLiveBroadcastId !== status.broadcastId) {
       await patchLatestOverlaySettings({
         youtubeLastKnownLiveBroadcastId: status.broadcastId,

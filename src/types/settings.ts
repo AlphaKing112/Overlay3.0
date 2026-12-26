@@ -386,6 +386,8 @@ export interface OverlaySettings {
   youtubeScheduleLatency?: 'normal' | 'low' | 'ultraLow';
   youtubeScheduleStreamId?: string;
   youtubeScheduleDescription?: string;
+  youtubeAutoEndOnObsStop?: boolean;
+  youtubeAutoEndGraceSeconds?: number;
   youtubeLastKnownLiveBroadcastId?: string;
   youtubeLastAutoScheduledFromBroadcastId?: string;
 
@@ -740,6 +742,8 @@ export const DEFAULT_OVERLAY_SETTINGS: OverlaySettings = {
   youtubeScheduleLatency: 'low',
   youtubeScheduleStreamId: '',
   youtubeScheduleDescription: '',
+  youtubeAutoEndOnObsStop: false,
+  youtubeAutoEndGraceSeconds: 15,
   youtubeLastKnownLiveBroadcastId: '',
   youtubeLastAutoScheduledFromBroadcastId: '',
   showCountdown: false,
@@ -1047,6 +1051,8 @@ export const SETTINGS_CONFIG: Record<Exclude<keyof OverlaySettings, 'todos' | 'u
   youtubeScheduleLatency: 'string',
   youtubeScheduleStreamId: 'string',
   youtubeScheduleDescription: 'string',
+  youtubeAutoEndOnObsStop: 'boolean',
+  youtubeAutoEndGraceSeconds: 'number',
   youtubeLastKnownLiveBroadcastId: 'string',
   youtubeLastAutoScheduledFromBroadcastId: 'string',
   showCountdown: 'boolean',

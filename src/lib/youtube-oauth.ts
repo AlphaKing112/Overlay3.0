@@ -8,7 +8,7 @@ import {
   sanitizeYoutubeDescription,
   sanitizeYoutubeTitle,
 } from '@/lib/youtube-title-transform';
-import { patchLatestOverlaySettings } from '@/lib/server-settings-store';
+import { loadLatestOverlaySettings, patchLatestOverlaySettings } from '@/lib/server-settings-store';
 export { sanitizeYoutubeTitle, sanitizeYoutubeDescription, formatYoutubeTitleFromTwitch };
 
 const YOUTUBE_SECRETS_KV_KEY = 'youtube_oauth_secrets';
@@ -72,6 +72,16 @@ declare global {
   var __inFlightYoutubeAutoSchedule: Set<string> | undefined;
   var __inFlightYoutubeScheduleCreate: Promise<YoutubeScheduledBroadcastResult> | undefined;
   var __recentYoutubeScheduledBroadcast: { result: YoutubeScheduledBroadcastResult; createdAt: number } | undefined;
+  var __inFlightYoutubeAutoEnd: Promise<{
+    success: boolean;
+    ended?: boolean;
+    broadcastId?: string;
+    message?: string;
+    scheduled?: YoutubeScheduledBroadcastResult | null;
+    skipped?: boolean;
+    reason?: string;
+    error?: string;
+  }> | undefined;
 }
 
 export function invalidateYoutubeLiveDetectorCache(): void {
@@ -1191,6 +1201,120 @@ export async function tryAutoScheduleNextStreamOnEnd(params: {
   } finally {
     if (typeof globalThis !== 'undefined') {
       globalThis.__inFlightYoutubeAutoSchedule?.delete(prevLiveId);
+    }
+  }
+}
+
+/**
+ * Automatically ends the active YouTube broadcast when OBS stops streaming and immediately runs
+ * Auto-Schedule Next Stream (instead of waiting 2-5+ minutes for passive YouTube Auto-Stop).
+ */
+export async function autoEndYoutubeStreamAfterObsStop(options?: {
+  accessToken?: string;
+  verifyObsStillStopped?: boolean;
+}): Promise<{
+  success: boolean;
+  ended?: boolean;
+  broadcastId?: string;
+  message?: string;
+  scheduled?: YoutubeScheduledBroadcastResult | null;
+  skipped?: boolean;
+  reason?: string;
+  error?: string;
+}> {
+  if (typeof globalThis !== 'undefined' && globalThis.__inFlightYoutubeAutoEnd) {
+    return globalThis.__inFlightYoutubeAutoEnd;
+  }
+
+  const run = async () => {
+    const settings = await loadLatestOverlaySettings();
+    if (!settings?.youtubeConnected || !settings.youtubeAutoEndOnObsStop) {
+      return { success: true, skipped: true, reason: 'auto_end_disabled' };
+    }
+
+    if (options?.verifyObsStillStopped !== false) {
+      let obsStreaming = Boolean((globalThis as { __cachedObsTelemetry?: { streaming?: boolean } })?.__cachedObsTelemetry?.streaming);
+      try {
+        const kvTelemetry = await kv.get<{ streaming?: boolean }>('obs_telemetry');
+        if (kvTelemetry && typeof kvTelemetry.streaming === 'boolean') {
+          obsStreaming = kvTelemetry.streaming;
+        }
+      } catch {}
+      if (obsStreaming) {
+        return { success: true, skipped: true, reason: 'obs_streaming_resumed' };
+      }
+    }
+
+    let accessToken = options?.accessToken;
+    if (!accessToken) {
+      const tokenRes = await getValidYoutubeAccessToken();
+      if ('error' in tokenRes) {
+        return { success: false, error: tokenRes.error };
+      }
+      accessToken = tokenRes.accessToken;
+    }
+
+    const ended = await endYoutubeBroadcast(accessToken);
+    if (!ended.success) {
+      if (ended.noBroadcast || !ended.broadcastId) {
+        return { success: true, skipped: true, reason: 'no_active_broadcast' };
+      }
+      // If stream is still ready/created (not live), don't show error
+      if (ended.lifeCycleStatus === 'ready' || ended.lifeCycleStatus === 'created') {
+        return { success: true, skipped: true, reason: 'already_ready' };
+      }
+      return { success: false, error: ended.error || 'Could not auto-end YouTube stream' };
+    }
+
+    invalidateYoutubeLiveDetectorCache();
+    const endedTitle = ended.title || 'Live';
+    const endedMsg = `🛑 Auto-ended YouTube stream on OBS stop ("${endedTitle}")`;
+
+    const postEndSettings = await patchLatestOverlaySettings({
+      youtubeLastKnownLiveBroadcastId: '',
+      youtubeLastSyncedBroadcastId: '',
+      youtubeLastSyncedAt: Date.now(),
+      youtubeLastSyncStatus: endedMsg,
+    });
+
+    if (postEndSettings.youtubeAutoScheduleOnEnd && ended.broadcastId) {
+      const autoRes = await tryAutoScheduleNextStreamOnEnd({
+        accessToken,
+        settings: postEndSettings,
+        endedBroadcastId: ended.broadcastId,
+      });
+      const scheduled = autoRes.scheduled;
+      if (scheduled?.success && scheduled.broadcastId) {
+        const combinedMsg = `🛑 Auto-ended "${endedTitle}" & 📅 scheduled next ("${scheduled.title || 'Live'}")`;
+        await patchLatestOverlaySettings({ youtubeLastSyncStatus: combinedMsg });
+        return {
+          success: true,
+          ended: true,
+          broadcastId: ended.broadcastId,
+          message: combinedMsg,
+          scheduled,
+        };
+      }
+    }
+
+    return {
+      success: true,
+      ended: true,
+      broadcastId: ended.broadcastId,
+      message: endedMsg,
+      scheduled: null,
+    };
+  };
+
+  const promise = run();
+  if (typeof globalThis !== 'undefined') {
+    globalThis.__inFlightYoutubeAutoEnd = promise;
+  }
+  try {
+    return await promise;
+  } finally {
+    if (typeof globalThis !== 'undefined' && globalThis.__inFlightYoutubeAutoEnd === promise) {
+      globalThis.__inFlightYoutubeAutoEnd = undefined;
     }
   }
 }

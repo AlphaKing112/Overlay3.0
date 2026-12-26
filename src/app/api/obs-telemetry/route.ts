@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { kv } from '@vercel/kv';
 import { OverlayLogger } from '@/lib/logger';
+import { loadLatestOverlaySettings } from '@/lib/server-settings-store';
+import { autoEndYoutubeStreamAfterObsStop } from '@/lib/youtube-oauth';
 import type { ObsTelemetryStats } from '@/types/obs-telemetry';
 
 export const dynamic = 'force-dynamic';
@@ -101,9 +103,14 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     }
 
     const isOnline = Boolean(body.online !== false);
+    const nextStreaming = typeof body.streaming === 'boolean' ? body.streaming : (isOnline ? Boolean(previousTelemetry?.streaming) : false);
+    const wasStreaming = Boolean(previousTelemetry?.streaming);
+    const obsStreamStoppedJustNow = wasStreaming && !nextStreaming;
+    const obsStreamStartedJustNow = !wasStreaming && nextStreaming;
+
     const telemetry: ObsTelemetryStats = {
       online: isOnline,
-      streaming: typeof body.streaming === 'boolean' ? body.streaming : (isOnline ? Boolean(previousTelemetry?.streaming) : false),
+      streaming: nextStreaming,
       recording: typeof body.recording === 'boolean' ? body.recording : (isOnline ? Boolean(previousTelemetry?.recording) : false),
       uptimeTimecode: body.uptimeTimecode || previousTelemetry?.uptimeTimecode || '00:00:00',
       uptimeDurationMs: typeof body.uptimeDurationMs === 'number' ? body.uptimeDurationMs : previousTelemetry?.uptimeDurationMs,
@@ -129,6 +136,8 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       weather: (body.weather && typeof body.weather === 'object') ? body.weather : previousTelemetry?.weather,
       location: (body.location && typeof body.location === 'object') ? body.location : previousTelemetry?.location,
       timezone: typeof body.timezone === 'string' ? body.timezone : previousTelemetry?.timezone,
+      lastStreamStartedAt: obsStreamStartedJustNow ? now : previousTelemetry?.lastStreamStartedAt,
+      lastStreamStoppedAt: obsStreamStoppedJustNow ? now : previousTelemetry?.lastStreamStoppedAt,
       currentSceneSources: Array.isArray(body.currentSceneSources)
         ? body.currentSceneSources
         : (body.currentScene && body.currentScene !== previousTelemetry?.currentScene ? undefined : previousTelemetry?.currentSceneSources),
@@ -167,6 +176,22 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         }
       } catch (kvErr) {
         OverlayLogger.warn('KV write failed in obs-telemetry POST:', kvErr);
+      }
+    }
+
+    // If Instant (0s) Auto-End YouTube on OBS Stop is enabled, execute server-side immediately so closing OBS won't abort it
+    if (obsStreamStoppedJustNow) {
+      try {
+        const curSettings = await loadLatestOverlaySettings();
+        if (
+          curSettings?.youtubeConnected &&
+          curSettings.youtubeAutoEndOnObsStop &&
+          (curSettings.youtubeAutoEndGraceSeconds ?? 15) === 0
+        ) {
+          await autoEndYoutubeStreamAfterObsStop({ verifyObsStillStopped: true });
+        }
+      } catch (ytErr) {
+        OverlayLogger.warn('[OBS-TELEMETRY] Instant YouTube auto-end failed:', ytErr);
       }
     }
 

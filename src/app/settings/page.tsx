@@ -2561,6 +2561,58 @@ export default function SettingsConfigPage() {
                       Auto-saved and applied whenever a stream is scheduled manually or automatically on end. (&lt; and &gt; characters are stripped for YouTube API compatibility.)
                     </div>
                   </div>
+
+                  {/* Auto-End YouTube Immediately When OBS Stops */}
+                  <div
+                    style={{
+                      paddingTop: '10px',
+                      borderTop: '1px solid rgba(255, 255, 255, 0.08)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '10px',
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px' }}>
+                      <div style={{ flex: '1 1 240px' }}>
+                        <div style={{ fontWeight: 700, fontSize: '0.88em', color: '#f8fafc', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                          <span>🛑 Auto-End YouTube When OBS Stops</span>
+                          <span style={{ fontSize: '0.78em', fontWeight: 700, color: settings.youtubeAutoEndOnObsStop ? '#4ade80' : '#94a3b8' }}>
+                            {settings.youtubeAutoEndOnObsStop ? 'ENABLED' : 'OFF'}
+                          </span>
+                        </div>
+                        <div style={{ fontSize: '0.76em', opacity: 0.72, marginTop: '2px' }}>
+                          Instead of waiting 2–5 min for YouTube Auto-Stop after stopping OBS, automatically finalize your YouTube broadcast right away so the next stream schedules immediately.
+                        </div>
+                      </div>
+                      <label className="toggle-switch" title="Automatically end active YouTube live broadcast when OBS stops streaming">
+                        <input
+                          type="checkbox"
+                          checked={settings.youtubeAutoEndOnObsStop ?? false}
+                          onChange={(e) => handleSettingsChange({ youtubeAutoEndOnObsStop: e.target.checked })}
+                        />
+                        <span className="toggle-slider"></span>
+                      </label>
+                    </div>
+
+                    {settings.youtubeAutoEndOnObsStop && (
+                      <div style={{ maxWidth: '380px' }}>
+                        <label className="input-label" style={{ fontWeight: 'bold', marginBottom: '4px', fontSize: '0.79em' }}>
+                          ⏱️ Delay Before Ending YouTube After OBS Stops
+                        </label>
+                        <select
+                          className="text-input"
+                          value={settings.youtubeAutoEndGraceSeconds ?? 15}
+                          onChange={(e) => handleSettingsChange({ youtubeAutoEndGraceSeconds: Number(e.target.value) })}
+                          style={{ width: '100%' }}
+                        >
+                          <option value={0}>⚡ Instant (0s — works even if OBS closes immediately)</option>
+                          <option value={10}>⏱️ 10s safety delay</option>
+                          <option value={15}>🛡️ 15s grace delay (Recommended)</option>
+                          <option value={30}>🕒 30s grace delay</option>
+                        </select>
+                      </div>
+                    )}
+                  </div>
                 </div>
 
               {/* Organized Stream & Schedule Actions */}
