@@ -6,6 +6,7 @@ import {
   findActiveOrUpcomingYoutubeBroadcast,
   formatYoutubeTitleFromTwitch,
   getValidYoutubeAccessToken,
+  invalidateYoutubeLiveDetectorCache,
   updateYoutubeBroadcastTitle,
 } from '@/lib/youtube-oauth';
 import { normalizeYoutubeTitleReplacements } from '@/lib/youtube-title-transform';
@@ -140,6 +141,8 @@ export async function POST(request: NextRequest) {
       });
       return NextResponse.json({ success: false, error: errText }, { status: 502 });
     }
+
+    invalidateYoutubeLiveDetectorCache();
 
     const lifeStatus = broadcast.status?.lifeCycleStatus || 'active';
     const statusText = updateRes.quotaSkipped

@@ -1,4 +1,15 @@
 /* === SIMPLE DARK MODE ADMIN STYLES === */
+:root {
+  --bg-color: rgba(9, 13, 22, 0.72);
+  --surface-card: rgba(17, 24, 39, 0.58);
+  --border-color: rgba(255, 255, 255, 0.14);
+  --text-color: #f8fafc;
+  --text-primary: #f8fafc;
+  --text-secondary: #94a3b8;
+  --text-muted: rgba(148, 163, 184, 0.75);
+  --primary-color: #3b82f6;
+  --accent-color: #60a5fa;
+}
 
 /* === TO-DO LIST STYLES === */
 .todo-input-group {
@@ -1182,24 +1193,70 @@ body {
 
 .text-input {
   width: 100%;
-  padding: 12px 16px;
-  border: 2px solid var(--border-color);
-  border-radius: 8px;
-  font-size: 16px;
+  padding: 10px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 9px;
+  font-size: 0.92rem;
   font-family: inherit;
-  background: var(--bg-color);
-  color: var(--text-color);
-  transition: all 0.2s ease;
+  background: rgba(9, 13, 22, 0.72);
+  color: #f8fafc;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease;
+}
+
+.text-input:hover:not(:disabled) {
+  border-color: rgba(255, 255, 255, 0.28);
 }
 
 .text-input:focus {
   outline: none;
-  border-color: var(--primary-color);
-  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.1);
+  border-color: var(--primary-color, #3b82f6);
+  background: rgba(15, 23, 42, 0.9);
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.2);
 }
 
 .text-input::placeholder {
-  color: var(--text-muted);
+  color: rgba(148, 163, 184, 0.65);
+}
+
+/* Range Slider Styling (keeps .toggle-switch .slider unaffected) */
+input[type="range"].slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(59, 130, 246, 0.45), rgba(139, 92, 246, 0.45));
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  outline: none;
+  cursor: pointer;
+}
+
+input[type="range"].slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 2px solid #3b82f6;
+  box-shadow: 0 2px 8px rgba(59, 130, 246, 0.45);
+  cursor: pointer;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+input[type="range"].slider::-webkit-slider-thumb:hover {
+  transform: scale(1.12);
+  box-shadow: 0 0 0 4px rgba(59, 130, 246, 0.22);
+}
+
+input[type="range"].slider::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 2px solid #3b82f6;
+  box-shadow: 0 2px 8px rgba(59, 130, 246, 0.45);
+  cursor: pointer;
 }
 
 .setting-help {
@@ -1672,25 +1729,14 @@ select.todo-input option {
   margin-bottom: 0.25rem;
 }
 
-.text-input {
-  width: 100%;
-  padding: 0.75rem;
-  background: rgba(0, 0, 0, 0.3);
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  border-radius: 0.375rem;
-  color: white;
-  font-size: 0.875rem;
-  transition: all 0.2s ease;
-}
-
 .text-input:focus {
   outline: none;
   border-color: #3b82f6;
-  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.1);
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.18);
 }
 
 .text-input::placeholder {
-  color: rgba(255, 255, 255, 0.5);
+  color: rgba(148, 163, 184, 0.65);
 }
 
 .input-help {
@@ -2023,14 +2069,21 @@ html, body {
   }
 }
 
-/* Status Badges Grid */
+/* Status Badges Grid (3x2 on desktop, 2x3 on tablet/phone for 6 HUD cards) */
 .status-badges-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
   margin-bottom: 10px;
   width: 100%;
   box-sizing: border-box;
+}
+
+@media (max-width: 1024px) {
+  .status-badges-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 10px !important;
+  }
 }
 
 @media (max-width: 640px) {
@@ -2110,16 +2163,16 @@ html, body {
   }
 }
 
-/* Target Scenes Grid */
+/* Target Scenes Grid (balanced 2x2 inside 2-column switcher grid, 1-col on narrow mobile) */
 .target-scenes-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
-  gap: 14px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 14px;
   width: 100%;
   box-sizing: border-box;
 }
 
-@media (max-width: 540px) {
+@media (max-width: 520px) {
   .target-scenes-grid {
     grid-template-columns: 1fr !important;
     gap: 10px !important;
@@ -2127,17 +2180,17 @@ html, body {
 }
 
 .target-scenes-secondary-grid {
-  margin-top: 16px;
-  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  margin-top: 14px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
   padding-top: 14px;
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
-  gap: 14px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 14px;
   width: 100%;
   box-sizing: border-box;
 }
 
-@media (max-width: 640px) {
+@media (max-width: 520px) {
   .target-scenes-secondary-grid {
     grid-template-columns: 1fr !important;
     gap: 10px !important;
@@ -3764,5 +3817,135 @@ html:has(.overlay-preview-backdrop) {
     display: none;
   }
 }
+
+/* === SETTINGS PAGE VISUAL UPGRADES & YOUTUBE LIVE DETECTOR === */
+.settings-page .settings-section {
+  background: linear-gradient(180deg, rgba(22, 28, 42, 0.82), rgba(14, 18, 28, 0.86));
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
+}
+
+.settings-page .settings-section:hover {
+  border-color: rgba(255, 255, 255, 0.15);
+}
+
+.settings-page .settings-section .setting-group {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 11px;
+  padding: 14px 16px;
+  margin-bottom: 0;
+  transition: border-color 0.2s ease, background-color 0.2s ease;
+}
+
+.settings-page .settings-section .setting-group:hover {
+  background: rgba(255, 255, 255, 0.045);
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
+.settings-page .form-grid > div:not(.settings-toggle-row):not([style*="display: grid"]):not([style*="display: flex"]) {
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 10px;
+  padding: 12px 14px;
+}
+
+.settings-page .btn-small {
+  padding: 0.55rem 0.95rem;
+  min-height: 38px;
+  font-size: 0.84rem;
+}
+
+.yt-rule-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  background: rgba(0, 0, 0, 0.28);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 9px;
+  padding: 8px 10px;
+}
+
+@media (max-width: 560px) {
+  .yt-rule-row {
+    gap: 6px;
+    padding: 8px;
+  }
+  .yt-rule-row .yt-rule-arrow {
+    display: none;
+  }
+  .yt-rule-row .text-input {
+    flex: 1 1 100% !important;
+    min-width: 0 !important;
+  }
+}
+
+.yt-live-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.yt-live-pill.is-live {
+  background: rgba(255, 0, 51, 0.22);
+  border: 1px solid rgba(255, 51, 85, 0.65);
+  color: #fecaca;
+  box-shadow: 0 0 12px rgba(255, 0, 51, 0.25);
+}
+
+.yt-live-pill.is-testing {
+  background: rgba(245, 158, 11, 0.16);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  color: #fde68a;
+}
+
+.yt-live-pill.is-ready {
+  background: rgba(56, 189, 248, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  color: #bae6fd;
+}
+
+.yt-live-pill.is-offline {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #94a3b8;
+}
+
+.yt-live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.yt-live-pill.is-live .yt-live-dot {
+  background: #ff1a40;
+  box-shadow: 0 0 8px #ff1a40;
+  animation: ytLivePulse 1.5s ease-in-out infinite;
+}
+
+@keyframes ytLivePulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(0.85); }
+}
+
+@media (max-width: 640px) {
+  .settings-page .settings-section {
+    padding: 1rem;
+    border-radius: 1rem;
+  }
+  .settings-page .settings-section .setting-group {
+    padding: 12px;
+  }
+}
+
 
 

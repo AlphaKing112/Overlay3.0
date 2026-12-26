@@ -22,6 +22,7 @@ import {
 } from '@/lib/obs-helper';
 import { API_KEYS } from '@/utils/overlay-constants';
 import type { ObsTelemetryStats } from '@/types/obs-telemetry';
+import type { YoutubeLiveDetectorStatus } from '@/lib/youtube-oauth';
 import '@/styles/admin.css';
 
 // Reusable purple toggle switch (memoized to prevent re-renders on ticker updates)
@@ -257,6 +258,10 @@ function LowBitrateContent() {
   // OBS Action Controls State (Fix Feed, Record, Start Stream)
   const [localStreaming, setLocalStreaming] = useState<boolean | null>(null);
   const [localRecording, setLocalRecording] = useState<boolean | null>(null);
+  const localStreamingRef = useRef<boolean | null>(null);
+  const localRecordingRef = useRef<boolean | null>(null);
+  localStreamingRef.current = localStreaming;
+  localRecordingRef.current = localRecording;
   const isStreaming = localStreaming !== null ? localStreaming : Boolean(telemetry?.streaming);
   const isRecording = localRecording !== null ? localRecording : Boolean(telemetry?.recording);
   const isObsOnline = obsConnected || Boolean(telemetry?.online);
@@ -316,6 +321,82 @@ function LowBitrateContent() {
   const [manualBotToken, setManualBotToken] = useState<string>('');
   const [ytSyncingNow, setYtSyncingNow] = useState<boolean>(false);
   const [ytEndingNow, setYtEndingNow] = useState<boolean>(false);
+  const [ytLiveStatus, setYtLiveStatus] = useState<YoutubeLiveDetectorStatus | null>(null);
+  const [ytCheckingStatus, setYtCheckingStatus] = useState<boolean>(false);
+
+  const checkYoutubeLiveStatus = useCallback(async (forceRefresh = false): Promise<YoutubeLiveDetectorStatus | null> => {
+    setYtCheckingStatus(true);
+    try {
+      const res = await fetch(`/api/youtube/status${forceRefresh ? '?refresh=1' : ''}`, {
+        credentials: 'include',
+        cache: 'no-store',
+      });
+      const data = await res.json().catch(() => null);
+      if (data && typeof data === 'object') {
+        const parsed = data as YoutubeLiveDetectorStatus & { invalidGrant?: boolean };
+        setYtLiveStatus(parsed);
+        if (parsed.invalidGrant) {
+          setSettings(prev => ({ ...prev, youtubeConnected: false }));
+        }
+        return parsed;
+      }
+    } catch {} finally {
+      setYtCheckingStatus(false);
+    }
+    return null;
+  }, []);
+
+  useEffect(() => {
+    if (!settings.youtubeConnected) {
+      setYtLiveStatus(null);
+      return;
+    }
+
+    checkYoutubeLiveStatus(false);
+    const interval = setInterval(() => {
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        checkYoutubeLiveStatus(false);
+      }
+    }, 60000);
+
+    const handleVisibility = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        checkYoutubeLiveStatus(false);
+      }
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibility);
+    }
+
+    return () => {
+      clearInterval(interval);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibility);
+      }
+    };
+  }, [settings.youtubeConnected, checkYoutubeLiveStatus]);
+
+  // Re-check YouTube live status shortly after OBS starts or stops streaming
+  const prevObsStreamingForYtRef = useRef<boolean | null>(null);
+  useEffect(() => {
+    if (!settings.youtubeConnected) {
+      prevObsStreamingForYtRef.current = isStreaming;
+      return;
+    }
+    if (prevObsStreamingForYtRef.current === null) {
+      prevObsStreamingForYtRef.current = isStreaming;
+      return;
+    }
+    if (prevObsStreamingForYtRef.current !== isStreaming) {
+      prevObsStreamingForYtRef.current = isStreaming;
+      const timer = setTimeout(() => {
+        if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+          checkYoutubeLiveStatus(true);
+        }
+      }, 9000);
+      return () => clearTimeout(timer);
+    }
+  }, [isStreaming, settings.youtubeConnected, checkYoutubeLiveStatus]);
 
   const handleSyncYoutubeNow = async () => {
     setYtSyncingNow(true);
@@ -338,6 +419,7 @@ function LowBitrateContent() {
           youtubeLastSyncStatus: data.message || `Synced "${data.title}"`,
         });
         showToast(data.message || `Synced YouTube title: "${data.title}"`, 'success');
+        checkYoutubeLiveStatus(true);
       } else {
         showToast(data.message || data.error || 'Could not sync YouTube title', 'error');
       }
@@ -349,6 +431,20 @@ function LowBitrateContent() {
   };
 
   const handleEndYoutubeStream = async () => {
+    // If cached status says offline/ready, verify freshly first before prompting
+    if (ytLiveStatus && !ytLiveStatus.isLive && !ytLiveStatus.isStartingOrTesting) {
+      const latest = await checkYoutubeLiveStatus(true);
+      if (latest && !latest.isLive && !latest.isStartingOrTesting) {
+        showToast(
+          latest.lifeCycleStatus === 'ready' || latest.lifeCycleStatus === 'created'
+            ? 'YouTube stream is scheduled/ready but not live yet.'
+            : 'No active YouTube live stream detected right now.',
+          'info'
+        );
+        return;
+      }
+    }
+
     const confirmMsg = isStreaming
       ? 'OBS is still streaming! Ending YouTube now will finalize your active YouTube broadcast (stop OBS / Multiple output too so YouTube Default stream key does not auto-start a new one).\n\nEnd your active YouTube live stream now?'
       : 'End your active YouTube live stream immediately? Once ended on YouTube, this broadcast cannot be restarted.';
@@ -372,8 +468,10 @@ function LowBitrateContent() {
           youtubeLastSyncStatus: data.message || 'Ended YouTube stream',
         });
         showToast(data.message || 'Ended YouTube live stream!', 'success');
+        checkYoutubeLiveStatus(true);
       } else {
         showToast(data.error || 'Could not end YouTube stream', 'error');
+        checkYoutubeLiveStatus(true);
       }
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to end YouTube stream', 'error');
@@ -1135,8 +1233,8 @@ function LowBitrateContent() {
       const res = await fetch('/api/obs-telemetry');
       if (res.ok) {
         const data = await res.json();
-        const nextStreaming = localStreaming !== null ? localStreaming : Boolean(data.streaming);
-        const nextRecording = localRecording !== null ? localRecording : Boolean(data.recording);
+        const nextStreaming = localStreamingRef.current !== null ? localStreamingRef.current : Boolean(data.streaming);
+        const nextRecording = localRecordingRef.current !== null ? localRecordingRef.current : Boolean(data.recording);
         if (!localObsRef.current) {
           const nextOnline = Boolean(data.online);
           setObsConnected(prev => prev === nextOnline ? prev : nextOnline);
@@ -1191,7 +1289,7 @@ function LowBitrateContent() {
         }
       }
     } catch {}
-  }, [localStreaming, localRecording, updateAvailableScenes]);
+  }, [updateAvailableScenes]);
 
   useEffect(() => {
     let isCancelled = false;
@@ -2306,10 +2404,27 @@ function LowBitrateContent() {
     };
 
     pollBitrateAndEvaluate();
-    let pollTimer: NodeJS.Timeout;
+    let pollTimer: ReturnType<typeof setTimeout> | null = null;
     const scheduleNextPoll = () => {
+      if (isCancelled) return;
+      if (pollTimer) clearTimeout(pollTimer);
       const hidden = typeof document !== 'undefined' && document.hidden;
-      const delay = hidden ? 12000 : (localObsRef.current ? 2500 : 4000);
+      const curSettings = settingsRef.current;
+      const curTel = telemetryRef.current;
+      const configuredMs = Math.max(3000, Math.min(60000, (Number(curSettings.bitrateUpdateInterval) || 10) * 1000));
+      const activelyMonitoring = Boolean(localObsRef.current) || startingCheckStartRef.current > 0 || Boolean(curSettings.obsAutoSwitchSceneToggle && curTel?.streaming);
+
+      // Pause background /api/bitrate polling while tab is hidden and this tab isn't actively managing switches
+      if (hidden && !activelyMonitoring) {
+        return;
+      }
+
+      const delay = hidden
+        ? 15000
+        : activelyMonitoring
+        ? Math.min(configuredMs, localObsRef.current ? 4000 : 5000)
+        : configuredMs;
+
       pollTimer = setTimeout(async () => {
         await pollBitrateAndEvaluate();
         if (!isCancelled) scheduleNextPoll();
@@ -2317,9 +2432,24 @@ function LowBitrateContent() {
     };
     scheduleNextPoll();
 
+    const handleVisibilityChange = () => {
+      if (isCancelled) return;
+      if (typeof document !== 'undefined' && !document.hidden) {
+        pollBitrateAndEvaluate().then(() => {
+          if (!isCancelled) scheduleNextPoll();
+        });
+      }
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+    }
+
     return () => {
       isCancelled = true;
-      clearTimeout(pollTimer);
+      if (pollTimer) clearTimeout(pollTimer);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+      }
     };
   }, []);
 
@@ -3590,25 +3720,54 @@ function LowBitrateContent() {
               type="button"
               className="switcher-action-btn"
               onClick={handleEndYoutubeStream}
-              disabled={ytEndingNow}
-              title="End your active YouTube live broadcast immediately via YouTube API"
+              disabled={ytEndingNow || ytCheckingStatus}
+              title={
+                ytLiveStatus?.isLive
+                  ? 'YouTube is LIVE — click to end your active YouTube broadcast immediately'
+                  : ytLiveStatus?.isStartingOrTesting
+                  ? 'YouTube broadcast is starting/testing — click to check or end'
+                  : 'YouTube is currently offline — click to re-check status'
+              }
               style={{
                 display: 'inline-flex',
                 alignItems: 'center',
                 gap: '7px',
                 padding: '9px 14px',
-                background: 'rgba(255, 0, 51, 0.16)',
-                border: '1px solid rgba(255, 0, 51, 0.5)',
+                background: ytLiveStatus?.isLive
+                  ? 'rgba(220, 38, 38, 0.28)'
+                  : ytLiveStatus?.isStartingOrTesting
+                  ? 'rgba(245, 158, 11, 0.16)'
+                  : 'rgba(255, 255, 255, 0.05)',
+                border: ytLiveStatus?.isLive
+                  ? '1px solid #ef4444'
+                  : ytLiveStatus?.isStartingOrTesting
+                  ? '1px solid rgba(245, 158, 11, 0.45)'
+                  : '1px solid rgba(255, 255, 255, 0.14)',
                 borderRadius: '8px',
-                color: '#fca5a5',
+                color: ytLiveStatus?.isLive
+                  ? '#ffffff'
+                  : ytLiveStatus?.isStartingOrTesting
+                  ? '#fde68a'
+                  : '#94a3b8',
+                boxShadow: ytLiveStatus?.isLive ? '0 0 14px rgba(239, 68, 68, 0.4)' : 'none',
                 fontSize: '0.84rem',
                 fontWeight: 700,
-                cursor: ytEndingNow ? 'wait' : 'pointer',
+                cursor: (ytEndingNow || ytCheckingStatus) ? 'wait' : 'pointer',
                 transition: 'all 0.15s ease',
-                opacity: ytEndingNow ? 0.7 : 1,
+                opacity: (ytEndingNow || ytCheckingStatus) ? 0.72 : 1,
               }}
             >
-              <span>{ytEndingNow ? '⏳ Ending YT...' : '🛑 End YouTube'}</span>
+              <span>
+                {ytEndingNow
+                  ? '⏳ Ending YT...'
+                  : ytCheckingStatus
+                  ? '⏳ Checking YT...'
+                  : ytLiveStatus?.isLive
+                  ? '🛑 End YouTube (LIVE)'
+                  : ytLiveStatus?.isStartingOrTesting
+                  ? '🟡 YT Testing'
+                  : '○ YT Offline'}
+              </span>
             </button>
           )}
         </div>
@@ -3630,8 +3789,10 @@ function LowBitrateContent() {
                   {isObsOnline ? (obsConnected ? 'CONNECTED' : 'CONNECTED (Cloud)') : 'DISCONNECTED'}
                 </strong>
               </div>
-              <div style={{ fontSize: '0.72rem', opacity: 0.6, marginTop: '2px' }}>
-                {obsConnected
+              <div style={{ fontSize: '0.72rem', opacity: 0.72, marginTop: '2px' }}>
+                {isObsOnline && typeof telemetry?.fps === 'number'
+                  ? `${telemetry.fps.toFixed(0)} fps • ${telemetry.droppedFrames ?? 0} dropped${isStreaming && telemetry.uptimeTimecode && telemetry.uptimeTimecode !== '00:00:00' ? ` • ${telemetry.uptimeTimecode}` : ''}`
+                  : obsConnected
                   ? (settings.obsWebsocketUrl || `ws://127.0.0.1:${settings.obsWebsocketPort || 4455}`)
                   : (telemetry?.online ? 'Connected via OBS Studio' : 'OBS Studio offline / not reachable')}
               </div>
@@ -3648,6 +3809,99 @@ function LowBitrateContent() {
               </div>
               <div style={{ fontSize: '0.72rem', opacity: 0.6, marginTop: '2px' }}>
                 {(settings.twitchToken || settings.twitchUsername) ? 'Twitch Connected • Chat Ready' : 'Connect account in Settings'}
+              </div>
+            </div>
+
+            {/* YouTube Live Stream Detector */}
+            <div style={{ background: 'rgba(255, 255, 255, 0.03)', border: `1px solid ${ytLiveStatus?.isLive ? 'rgba(255, 0, 51, 0.45)' : 'rgba(255, 255, 255, 0.08)'}`, borderRadius: '10px', padding: '14px 16px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
+                <span style={{ fontSize: '0.75rem', color: 'rgba(255, 255, 255, 0.5)', textTransform: 'uppercase' }}>YouTube Stream</span>
+                {settings.youtubeConnected && (
+                  <button
+                    type="button"
+                    onClick={() => checkYoutubeLiveStatus(true)}
+                    disabled={ytCheckingStatus}
+                    title="Check YouTube live status now"
+                    style={{
+                      background: 'rgba(255,255,255,0.06)',
+                      border: '1px solid rgba(255,255,255,0.14)',
+                      color: '#cbd5e1',
+                      borderRadius: '5px',
+                      fontSize: '0.68rem',
+                      padding: '1px 6px',
+                      cursor: ytCheckingStatus ? 'wait' : 'pointer',
+                    }}
+                  >
+                    {ytCheckingStatus ? '⏳' : '↻'}
+                  </button>
+                )}
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '4px', flexWrap: 'wrap' }}>
+                <span
+                  style={{
+                    width: '10px',
+                    height: '10px',
+                    borderRadius: '50%',
+                    backgroundColor: !settings.youtubeConnected
+                      ? 'rgba(255,255,255,0.3)'
+                      : ytLiveStatus?.isLive
+                      ? '#ff0033'
+                      : ytLiveStatus?.isStartingOrTesting
+                      ? '#f59e0b'
+                      : ytLiveStatus?.lifeCycleStatus === 'ready' || ytLiveStatus?.lifeCycleStatus === 'created'
+                      ? '#38bdf8'
+                      : '#64748b',
+                    boxShadow: ytLiveStatus?.isLive ? '0 0 8px #ff0033' : 'none',
+                  }}
+                />
+                <strong
+                  style={{
+                    fontSize: '1.05rem',
+                    color: !settings.youtubeConnected
+                      ? '#94a3b8'
+                      : ytLiveStatus?.isLive
+                      ? '#ff4d6d'
+                      : ytLiveStatus?.isStartingOrTesting
+                      ? '#fbbf24'
+                      : ytLiveStatus?.lifeCycleStatus === 'ready' || ytLiveStatus?.lifeCycleStatus === 'created'
+                      ? '#7dd3fc'
+                      : '#94a3b8',
+                  }}
+                >
+                  {!settings.youtubeConnected
+                    ? 'NOT LINKED'
+                    : ytLiveStatus?.isLive
+                    ? 'LIVE ON YOUTUBE'
+                    : ytLiveStatus?.isStartingOrTesting
+                    ? 'STARTING / TEST'
+                    : ytLiveStatus?.lifeCycleStatus === 'ready' || ytLiveStatus?.lifeCycleStatus === 'created'
+                    ? 'SCHEDULED / READY'
+                    : 'OFFLINE'}
+                </strong>
+                {ytLiveStatus?.privacyStatus && (
+                  <span style={{ fontSize: '0.68rem', padding: '1px 6px', borderRadius: '4px', background: 'rgba(255,255,255,0.08)', color: '#cbd5e1', textTransform: 'capitalize' }}>
+                    {ytLiveStatus.privacyStatus}
+                  </span>
+                )}
+              </div>
+              <div style={{ fontSize: '0.72rem', opacity: 0.68, marginTop: '2px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {!settings.youtubeConnected
+                    ? 'Connect YouTube in Settings'
+                    : ytLiveStatus?.isLive
+                    ? `${typeof ytLiveStatus.concurrentViewers === 'number' ? `${ytLiveStatus.concurrentViewers} watching` : 'Broadcast live'}${ytLiveStatus.title ? ` • ${ytLiveStatus.title}` : ''}`
+                    : ytLiveStatus?.title || `${settings.youtubeChannelTitle || 'YouTube'} ready`}
+                </span>
+                {ytLiveStatus?.watchUrl && (
+                  <a
+                    href={ytLiveStatus.watchUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    style={{ color: '#7dd3fc', textDecoration: 'none', fontWeight: 700, flexShrink: 0 }}
+                  >
+                    ↗ Watch
+                  </a>
+                )}
               </div>
             </div>
 
@@ -4564,6 +4818,28 @@ function LowBitrateContent() {
                       <span style={{ fontSize: '0.72rem', background: settings.youtubeConnected && settings.youtubeTitleSyncEnabled ? 'rgba(34, 197, 94, 0.15)' : 'rgba(255, 255, 255, 0.08)', color: settings.youtubeConnected && settings.youtubeTitleSyncEnabled ? '#4ade80' : '#94a3b8', border: `1px solid ${settings.youtubeConnected && settings.youtubeTitleSyncEnabled ? 'rgba(34, 197, 94, 0.3)' : 'rgba(255,255,255,0.12)'}`, padding: '1px 6px', borderRadius: '4px', fontWeight: 700 }}>
                         {settings.youtubeConnected ? (settings.youtubeTitleSyncEnabled ? '● AUTO-SYNC ON' : 'PAUSED') : 'SETUP NEEDED'}
                       </span>
+                      {settings.youtubeConnected && ytLiveStatus && (
+                        <span
+                          className={`yt-live-pill ${
+                            ytLiveStatus.isLive
+                              ? 'is-live'
+                              : ytLiveStatus.isStartingOrTesting
+                              ? 'is-testing'
+                              : ytLiveStatus.lifeCycleStatus === 'ready' || ytLiveStatus.lifeCycleStatus === 'created'
+                              ? 'is-ready'
+                              : 'is-offline'
+                          }`}
+                        >
+                          <span className="yt-live-dot" style={{ background: ytLiveStatus.isLive ? undefined : ytLiveStatus.isStartingOrTesting ? '#fbbf24' : ytLiveStatus.lifeCycleStatus === 'ready' || ytLiveStatus.lifeCycleStatus === 'created' ? '#38bdf8' : '#64748b' }} />
+                          {ytLiveStatus.isLive
+                            ? `LIVE NOW${typeof ytLiveStatus.concurrentViewers === 'number' ? ` • ${ytLiveStatus.concurrentViewers}` : ''}`
+                            : ytLiveStatus.isStartingOrTesting
+                            ? 'TESTING'
+                            : ytLiveStatus.lifeCycleStatus === 'ready' || ytLiveStatus.lifeCycleStatus === 'created'
+                            ? 'SCHEDULED'
+                            : 'OFFLINE'}
+                        </span>
+                      )}
                       {(settings.youtubeTitleReplacements || []).some((r) => r.find.trim().length > 0) && (
                         <span style={{ fontSize: '0.72rem', background: 'rgba(56, 189, 248, 0.14)', color: '#7dd3fc', border: '1px solid rgba(56, 189, 248, 0.3)', padding: '1px 6px', borderRadius: '4px', fontWeight: 600 }}>
                           🪄 {(settings.youtubeTitleReplacements || []).filter((r) => r.find.trim().length > 0).length} word rule{(settings.youtubeTitleReplacements || []).filter((r) => r.find.trim().length > 0).length === 1 ? '' : 's'}
@@ -5991,7 +6267,7 @@ function LowBitrateContent() {
 
                   {/* Message Input Box & Test Button */}
                   <div style={{ marginTop: '10px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                    <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                    <div className="end-chat-input-row">
                       <input
                         type="text"
                         value={settings.obsEndingChatMessage ?? ''}

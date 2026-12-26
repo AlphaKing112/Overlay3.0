@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { verifyAuth } from '@/lib/api-auth';
 import { loadLatestOverlaySettings, persistOverlaySettings } from '@/lib/server-settings-store';
-import { endYoutubeBroadcast, getValidYoutubeAccessToken } from '@/lib/youtube-oauth';
+import { endYoutubeBroadcast, getValidYoutubeAccessToken, invalidateYoutubeLiveDetectorCache } from '@/lib/youtube-oauth';
 import { DEFAULT_OVERLAY_SETTINGS } from '@/types/settings';
 
 export const dynamic = 'force-dynamic';
@@ -52,6 +52,7 @@ export async function POST() {
     }
 
     const message = `🛑 Ended YouTube stream ("${result.title || 'Live'}")`;
+    invalidateYoutubeLiveDetectorCache();
     await persistOverlaySettings({
       ...settings,
       youtubeLastSyncedBroadcastId: '',

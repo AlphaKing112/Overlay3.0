@@ -18,8 +18,30 @@ export interface YoutubeOAuthSecrets {
   updatedAt?: number;
 }
 
+export interface YoutubeLiveDetectorStatus {
+  connected: boolean;
+  isLive: boolean;
+  isStartingOrTesting: boolean;
+  lifeCycleStatus: 'live' | 'liveStarting' | 'testing' | 'testStarting' | 'ready' | 'created' | 'offline';
+  broadcastId?: string;
+  title?: string;
+  privacyStatus?: string;
+  concurrentViewers?: number | null;
+  actualStartTime?: string | null;
+  watchUrl?: string;
+  checkedAt: number;
+  cached?: boolean;
+}
+
 declare global {
   var __cachedYoutubeOAuthSecrets: YoutubeOAuthSecrets | undefined;
+  var __cachedYoutubeLiveDetector: { data: YoutubeLiveDetectorStatus; expiresAt: number } | undefined;
+}
+
+export function invalidateYoutubeLiveDetectorCache(): void {
+  if (typeof globalThis !== 'undefined') {
+    globalThis.__cachedYoutubeLiveDetector = undefined;
+  }
 }
 
 function getStateSigningSecret(): string {
@@ -419,12 +441,126 @@ export async function endYoutubeBroadcast(
 
   const snippetTitle = (data as { snippet?: { title?: string } })?.snippet?.title;
   const nextStatus = (data as { status?: { lifeCycleStatus?: string } })?.status?.lifeCycleStatus;
+  invalidateYoutubeLiveDetectorCache();
   return {
     success: true,
     broadcastId: broadcast.id,
     title: String(snippetTitle || broadcast.snippet?.title || 'YouTube Live'),
     lifeCycleStatus: String(nextStatus || 'complete'),
   };
+}
+
+export async function fetchYoutubeLiveDetectorStatus(
+  accessToken: string,
+  options?: { forceRefresh?: boolean }
+): Promise<{ status: YoutubeLiveDetectorStatus; error?: string }> {
+  const now = Date.now();
+  if (
+    !options?.forceRefresh &&
+    typeof globalThis !== 'undefined' &&
+    globalThis.__cachedYoutubeLiveDetector &&
+    globalThis.__cachedYoutubeLiveDetector.expiresAt > now
+  ) {
+    return {
+      status: {
+        ...globalThis.__cachedYoutubeLiveDetector.data,
+        cached: true,
+      },
+    };
+  }
+
+  const { broadcast, error: lookupError } = await findActiveOrUpcomingYoutubeBroadcast(accessToken);
+  if (lookupError) {
+    return {
+      status: {
+        connected: true,
+        isLive: false,
+        isStartingOrTesting: false,
+        lifeCycleStatus: 'offline',
+        checkedAt: now,
+      },
+      error: lookupError,
+    };
+  }
+
+  if (!broadcast) {
+    const offlineStatus: YoutubeLiveDetectorStatus = {
+      connected: true,
+      isLive: false,
+      isStartingOrTesting: false,
+      lifeCycleStatus: 'offline',
+      checkedAt: now,
+    };
+    if (typeof globalThis !== 'undefined') {
+      globalThis.__cachedYoutubeLiveDetector = { data: offlineStatus, expiresAt: now + 45_000 };
+    }
+    return { status: offlineStatus };
+  }
+
+  const rawLife = broadcast.status?.lifeCycleStatus || 'offline';
+  const lifeCycleStatus = (
+    rawLife === 'live' ||
+    rawLife === 'liveStarting' ||
+    rawLife === 'testing' ||
+    rawLife === 'testStarting' ||
+    rawLife === 'ready' ||
+    rawLife === 'created'
+      ? rawLife
+      : 'offline'
+  );
+  const isLive = lifeCycleStatus === 'live' || lifeCycleStatus === 'liveStarting';
+  const isStartingOrTesting = lifeCycleStatus === 'testing' || lifeCycleStatus === 'testStarting';
+
+  let concurrentViewers: number | null = null;
+  let actualStartTime: string | null = null;
+
+  if (isLive && broadcast.id) {
+    try {
+      const vidRes = await fetch(
+        `https://www.googleapis.com/youtube/v3/videos?part=liveStreamingDetails&id=${encodeURIComponent(broadcast.id)}`,
+        {
+          headers: { Authorization: `Bearer ${accessToken}` },
+          cache: 'no-store',
+        }
+      );
+      if (vidRes.ok) {
+        const vidData = await vidRes.json().catch(() => null);
+        const details = Array.isArray(vidData?.items) ? vidData.items[0]?.liveStreamingDetails : null;
+        if (details) {
+          if (details.concurrentViewers !== undefined && details.concurrentViewers !== null) {
+            const parsed = Number(details.concurrentViewers);
+            if (!Number.isNaN(parsed)) concurrentViewers = parsed;
+          }
+          if (typeof details.actualStartTime === 'string') {
+            actualStartTime = details.actualStartTime;
+          }
+        }
+      }
+    } catch {}
+  }
+
+  const liveStatus: YoutubeLiveDetectorStatus = {
+    connected: true,
+    isLive,
+    isStartingOrTesting,
+    lifeCycleStatus,
+    broadcastId: broadcast.id,
+    title: broadcast.snippet?.title || '',
+    privacyStatus: broadcast.status?.privacyStatus || undefined,
+    concurrentViewers,
+    actualStartTime,
+    watchUrl: broadcast.id ? `https://www.youtube.com/watch?v=${encodeURIComponent(broadcast.id)}` : undefined,
+    checkedAt: now,
+    cached: false,
+  };
+
+  if (typeof globalThis !== 'undefined') {
+    // Shorter 20s TTL while transitioning, 45s otherwise to stay light on quota
+    const ttlMs = isStartingOrTesting ? 20_000 : 45_000;
+    globalThis.__cachedYoutubeLiveDetector = { data: liveStatus, expiresAt: now + ttlMs };
+  }
+
+  return { status: liveStatus };
 }
 
 export async function fetchAuthoritativeTwitchTitle(

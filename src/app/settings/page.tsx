@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { authenticatedFetch } from '@/lib/client-auth';
 import { OverlaySettings, DEFAULT_OVERLAY_SETTINGS, type UrlItem, type YoutubeTitleReplacementRule } from '@/types/settings';
 import { formatYoutubeTitleFromTwitch, sanitizeYoutubeTitle } from '@/lib/youtube-title-transform';
+import type { YoutubeLiveDetectorStatus } from '@/lib/youtube-oauth';
 import { API_KEYS } from '@/utils/overlay-constants';
 import { AdminShell, CollapsibleSection, type AdminNavCategory, type AdminNavSection } from '@/components/AdminShell';
 import { OverlayPreviewModal } from '@/components/OverlayPreviewModal';
@@ -32,6 +33,8 @@ export default function SettingsConfigPage() {
   const [ytSyncingNow, setYtSyncingNow] = useState(false);
   const [ytEndingNow, setYtEndingNow] = useState(false);
   const [ytActionFeedback, setYtActionFeedback] = useState<{ success?: boolean; message?: string } | null>(null);
+  const [ytLiveStatus, setYtLiveStatus] = useState<YoutubeLiveDetectorStatus | null>(null);
+  const [ytCheckingStatus, setYtCheckingStatus] = useState(false);
   const [ytPreviewInput, setYtPreviewInput] = useState('');
   const [ytFetchingLiveTitle, setYtFetchingLiveTitle] = useState(false);
   const ytInitialPreviewFetchedRef = useRef(false);
@@ -246,12 +249,44 @@ export default function SettingsConfigPage() {
     } catch {}
   }, []);
 
+  const checkYoutubeLiveStatus = useCallback(async (forceRefresh = false) => {
+    setYtCheckingStatus(true);
+    try {
+      const res = await authenticatedFetch(`/api/youtube/status${forceRefresh ? '?refresh=1' : ''}`);
+      const data = await res.json().catch(() => null);
+      if (data && typeof data === 'object') {
+        setYtLiveStatus(data as YoutubeLiveDetectorStatus);
+        if (data.invalidGrant) {
+          setSettings((prev) => ({ ...prev, youtubeConnected: false }));
+        }
+      }
+    } catch {} finally {
+      setYtCheckingStatus(false);
+    }
+  }, []);
+
   useEffect(() => {
     if (isAuthenticated) {
       loadSettings();
       loadYoutubeConfig();
     }
   }, [isAuthenticated, loadSettings, loadYoutubeConfig]);
+
+  useEffect(() => {
+    if (!isAuthenticated || !settings.youtubeConnected) {
+      setYtLiveStatus(null);
+      return;
+    }
+
+    checkYoutubeLiveStatus(false);
+    const interval = setInterval(() => {
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        checkYoutubeLiveStatus(false);
+      }
+    }, 60000);
+
+    return () => clearInterval(interval);
+  }, [isAuthenticated, settings.youtubeConnected, checkYoutubeLiveStatus]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -346,6 +381,7 @@ export default function SettingsConfigPage() {
           youtubeLastSyncStatus: data.message || `Synced "${data.title}"`,
         }));
         setYtActionFeedback({ success: true, message: data.message || `✅ Synced: "${data.title}"` });
+        checkYoutubeLiveStatus(true);
       } else {
         const msg = data.message || data.error || 'Sync failed';
         setSettings((prev) => ({
@@ -390,6 +426,7 @@ export default function SettingsConfigPage() {
         setYtActionFeedback({ success: true, message: data.message || '🛑 Ended YouTube stream!' });
         setToast({ type: 'saved', message: data.message || 'Ended YouTube live stream!' });
         setTimeout(() => setToast(null), 4000);
+        checkYoutubeLiveStatus(true);
       } else {
         const msg = data.error || 'Failed to end YouTube stream';
         setSettings((prev) => ({
@@ -685,7 +722,7 @@ export default function SettingsConfigPage() {
   }
 
   return (
-    <div className="admin-page page-enter-animation">
+    <div className="admin-page page-enter-animation settings-page">
       {/* Cool Portal Transition Overlay to Dashboard */}
       {isNavigatingToDashboard && (
         <div className="page-transition-portal">
@@ -1653,7 +1690,7 @@ export default function SettingsConfigPage() {
                       checked={settings.showTime ?? true}
                       onChange={(e) => handleSettingsChange({ showTime: e.target.checked })}
                     />
-                    <span className="slider"></span>
+                    <span className="toggle-slider"></span>
                   </label>
                 </div>
               </div>
@@ -1851,17 +1888,41 @@ export default function SettingsConfigPage() {
             icon="📺"
             style={{ borderLeft: '4px solid #ff0033' }}
             badge={
-              <span
-                style={{
-                  fontSize: '0.78em',
-                  color: settings.youtubeConnected && settings.youtubeTitleSyncEnabled ? '#4ade80' : '#f87171',
-                  fontWeight: 'bold',
-                }}
-              >
-                {settings.youtubeConnected
-                  ? (settings.youtubeTitleSyncEnabled ? `SYNC ON • ${settings.youtubeChannelTitle || 'YouTube'}` : `CONNECTED (PAUSED)`)
-                  : 'NOT CONNECTED'}
-              </span>
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                <span
+                  style={{
+                    fontSize: '0.78em',
+                    color: settings.youtubeConnected && settings.youtubeTitleSyncEnabled ? '#4ade80' : '#f87171',
+                    fontWeight: 'bold',
+                  }}
+                >
+                  {settings.youtubeConnected
+                    ? (settings.youtubeTitleSyncEnabled ? `SYNC ON • ${settings.youtubeChannelTitle || 'YouTube'}` : `CONNECTED (PAUSED)`)
+                    : 'NOT CONNECTED'}
+                </span>
+                {settings.youtubeConnected && ytLiveStatus && (
+                  <span
+                    className={`yt-live-pill ${
+                      ytLiveStatus.isLive
+                        ? 'is-live'
+                        : ytLiveStatus.isStartingOrTesting
+                        ? 'is-testing'
+                        : ytLiveStatus.lifeCycleStatus === 'ready' || ytLiveStatus.lifeCycleStatus === 'created'
+                        ? 'is-ready'
+                        : 'is-offline'
+                    }`}
+                  >
+                    <span className="yt-live-dot" style={{ background: ytLiveStatus.isLive ? undefined : ytLiveStatus.isStartingOrTesting ? '#fbbf24' : ytLiveStatus.lifeCycleStatus === 'ready' || ytLiveStatus.lifeCycleStatus === 'created' ? '#38bdf8' : '#64748b' }} />
+                    {ytLiveStatus.isLive
+                      ? `YT LIVE${typeof ytLiveStatus.concurrentViewers === 'number' ? ` • ${ytLiveStatus.concurrentViewers} watching` : ''}`
+                      : ytLiveStatus.isStartingOrTesting
+                      ? 'YT TESTING'
+                      : ytLiveStatus.lifeCycleStatus === 'ready' || ytLiveStatus.lifeCycleStatus === 'created'
+                      ? 'YT SCHEDULED'
+                      : 'YT OFFLINE'}
+                  </span>
+                )}
+              </div>
             }
             headerRight={
               <label className="toggle-switch" title="Automatically mirror Twitch stream title changes to your active/upcoming YouTube stream">
@@ -1870,7 +1931,7 @@ export default function SettingsConfigPage() {
                   checked={settings.youtubeTitleSyncEnabled ?? false}
                   onChange={(e) => handleSettingsChange({ youtubeTitleSyncEnabled: e.target.checked })}
                 />
-                <span className="slider"></span>
+                <span className="toggle-slider"></span>
               </label>
             }
             hidden={!isSectionVisible('youtube')}
@@ -2040,16 +2101,7 @@ export default function SettingsConfigPage() {
                         return (
                           <div
                             key={rule.id}
-                            style={{
-                              display: 'flex',
-                              alignItems: 'center',
-                              gap: '8px',
-                              flexWrap: 'wrap',
-                              background: 'rgba(0, 0, 0, 0.28)',
-                              border: '1px solid rgba(255, 255, 255, 0.08)',
-                              borderRadius: '8px',
-                              padding: '8px 10px',
-                            }}
+                            className="yt-rule-row"
                           >
                             <input
                               type="text"
@@ -2060,7 +2112,7 @@ export default function SettingsConfigPage() {
                               onChange={(e) => updateRule({ find: e.target.value })}
                               style={{ flex: '1 1 150px', minWidth: '130px', margin: 0 }}
                             />
-                            <span style={{ opacity: 0.65, fontWeight: 700, fontSize: '0.9em' }}>→</span>
+                            <span className="yt-rule-arrow" style={{ opacity: 0.65, fontWeight: 700, fontSize: '0.9em' }}>→</span>
                             <input
                               type="text"
                               className="text-input"
@@ -2221,6 +2273,26 @@ export default function SettingsConfigPage() {
                     >
                       {ytEndingNow ? '⏳ Ending...' : '🛑 End YouTube Stream'}
                     </button>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-small"
+                      onClick={() => checkYoutubeLiveStatus(true)}
+                      disabled={ytCheckingStatus}
+                      title="Check whether your YouTube channel currently has an active live stream"
+                    >
+                      {ytCheckingStatus ? '⏳ Checking...' : '📡 Check YouTube Live'}
+                    </button>
+                    {ytLiveStatus?.watchUrl && (
+                      <a
+                        href={ytLiveStatus.watchUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="btn btn-secondary btn-small"
+                        style={{ background: 'rgba(56, 189, 248, 0.14)', borderColor: 'rgba(56, 189, 248, 0.35)', color: '#7dd3fc' }}
+                      >
+                        ↗ Open YT Stream
+                      </a>
+                    )}
                     <button
                       type="button"
                       className="btn btn-danger btn-small"
