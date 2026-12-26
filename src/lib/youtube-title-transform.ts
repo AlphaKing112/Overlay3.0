@@ -18,6 +18,19 @@ export function sanitizeYoutubeTitle(rawTitle: string): string {
 }
 
 /**
+ * Clean a description string to obey YouTube broadcast snippet rules:
+ * strips forbidden '<' and '>', normalizes line endings, and caps at 5000 chars.
+ */
+export function sanitizeYoutubeDescription(rawDescription: string): string {
+  const cleaned = String(rawDescription || '')
+    .replace(/\r\n?/g, '\n')
+    .replace(/[<>]/g, '')
+    .trim();
+  if (!cleaned) return '';
+  return cleaned.length > 5000 ? cleaned.slice(0, 5000).trimEnd() : cleaned;
+}
+
+/**
  * Apply configured Twitch -> YouTube word/phrase replacement rules (case-insensitive)
  * and return a sanitized YouTube-ready title.
  */

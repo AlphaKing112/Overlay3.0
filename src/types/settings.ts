@@ -385,6 +385,7 @@ export interface OverlaySettings {
   youtubeSchedulePrivacy?: 'public' | 'unlisted' | 'private';
   youtubeScheduleLatency?: 'normal' | 'low' | 'ultraLow';
   youtubeScheduleStreamId?: string;
+  youtubeScheduleDescription?: string;
   youtubeLastKnownLiveBroadcastId?: string;
   youtubeLastAutoScheduledFromBroadcastId?: string;
 
@@ -738,6 +739,7 @@ export const DEFAULT_OVERLAY_SETTINGS: OverlaySettings = {
   youtubeSchedulePrivacy: 'public',
   youtubeScheduleLatency: 'low',
   youtubeScheduleStreamId: '',
+  youtubeScheduleDescription: '',
   youtubeLastKnownLiveBroadcastId: '',
   youtubeLastAutoScheduledFromBroadcastId: '',
   showCountdown: false,
@@ -1044,6 +1046,7 @@ export const SETTINGS_CONFIG: Record<Exclude<keyof OverlaySettings, 'todos' | 'u
   youtubeSchedulePrivacy: 'string',
   youtubeScheduleLatency: 'string',
   youtubeScheduleStreamId: 'string',
+  youtubeScheduleDescription: 'string',
   youtubeLastKnownLiveBroadcastId: 'string',
   youtubeLastAutoScheduledFromBroadcastId: 'string',
   showCountdown: 'boolean',

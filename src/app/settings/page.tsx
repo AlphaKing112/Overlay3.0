@@ -495,6 +495,7 @@ export default function SettingsConfigPage() {
           privacyStatus: settings.youtubeSchedulePrivacy || 'public',
           latencyPreference: settings.youtubeScheduleLatency || 'low',
           streamId: settings.youtubeScheduleStreamId || undefined,
+          description: settings.youtubeScheduleDescription || '',
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -2529,6 +2530,35 @@ export default function SettingsConfigPage() {
                         <option value="ultraLow">🚀 Ultra-low latency</option>
                         <option value="normal">🛡️ Normal latency</option>
                       </select>
+                    </div>
+                  </div>
+
+                  <div>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '4px', gap: '8px' }}>
+                      <label className="input-label" style={{ fontWeight: 'bold', margin: 0, fontSize: '0.8em' }}>
+                        📝 Saved Description for Scheduled Streams
+                      </label>
+                      <span style={{ fontSize: '0.73em', opacity: 0.6 }}>
+                        {(settings.youtubeScheduleDescription || '').length}/5000
+                      </span>
+                    </div>
+                    <textarea
+                      className="text-input"
+                      rows={3}
+                      maxLength={5000}
+                      placeholder="Optional YouTube stream description (Discord, socials, rules, etc.) — saved automatically on every new scheduled stream..."
+                      value={settings.youtubeScheduleDescription || ''}
+                      onChange={(e) => handleSettingsChange({ youtubeScheduleDescription: e.target.value })}
+                      style={{
+                        width: '100%',
+                        resize: 'vertical',
+                        minHeight: '72px',
+                        lineHeight: 1.45,
+                        fontFamily: 'inherit',
+                      }}
+                    />
+                    <div style={{ fontSize: '0.74em', opacity: 0.65, marginTop: '4px' }}>
+                      Auto-saved and applied whenever a stream is scheduled manually or automatically on end. (&lt; and &gt; characters are stripped for YouTube API compatibility.)
                     </div>
                   </div>
                 </div>

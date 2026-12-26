@@ -65,12 +65,18 @@ export async function POST(request: NextRequest) {
         ? body.streamId.trim()
         : settings.youtubeScheduleStreamId || undefined;
 
+    const scheduleDescription =
+      typeof body?.description === 'string'
+        ? body.description.slice(0, 5000)
+        : settings.youtubeScheduleDescription || '';
+
     const effectiveSettings = {
       ...settings,
       youtubeTitleReplacements: effectiveReplacements,
       youtubeSchedulePrivacy: privacy,
       youtubeScheduleLatency: latency,
       youtubeScheduleStreamId: preferredStreamId || '',
+      youtubeScheduleDescription: scheduleDescription,
     };
 
     const resolvedTitle =
@@ -80,6 +86,7 @@ export async function POST(request: NextRequest) {
 
     const created = await createAndBindScheduledYoutubeStream(tokenResult.accessToken, {
       title: resolvedTitle,
+      description: scheduleDescription,
       privacyStatus: privacy,
       latencyPreference: latency,
       preferredStreamId,
@@ -91,6 +98,7 @@ export async function POST(request: NextRequest) {
         youtubeSchedulePrivacy: privacy,
         youtubeScheduleLatency: latency,
         youtubeScheduleStreamId: preferredStreamId || '',
+        youtubeScheduleDescription: scheduleDescription,
         youtubeLastSyncStatus: `❌ ${created.error || 'Could not schedule stream'}`,
         youtubeLastSyncedAt: Date.now(),
       });
@@ -108,6 +116,7 @@ export async function POST(request: NextRequest) {
       youtubeSchedulePrivacy: privacy,
       youtubeScheduleLatency: latency,
       youtubeScheduleStreamId: preferredStreamId || '',
+      youtubeScheduleDescription: scheduleDescription,
       youtubeLastSyncedBroadcastId: created.broadcastId || settings.youtubeLastSyncedBroadcastId,
       youtubeLastSyncedTitle: created.title || settings.youtubeLastSyncedTitle,
       youtubeLastSyncedAt: Date.now(),

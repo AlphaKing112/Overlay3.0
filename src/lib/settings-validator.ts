@@ -733,6 +733,7 @@ export function validateAndSanitizeSettings(input: unknown): OverlaySettings {
         ? cleanSettings.youtubeScheduleLatency
         : DEFAULT_OVERLAY_SETTINGS.youtubeScheduleLatency,
     youtubeScheduleStreamId: typeof cleanSettings.youtubeScheduleStreamId === 'string' ? cleanSettings.youtubeScheduleStreamId.slice(0, 128) : DEFAULT_OVERLAY_SETTINGS.youtubeScheduleStreamId,
+    youtubeScheduleDescription: typeof cleanSettings.youtubeScheduleDescription === 'string' ? cleanSettings.youtubeScheduleDescription.slice(0, 5000) : DEFAULT_OVERLAY_SETTINGS.youtubeScheduleDescription,
     youtubeLastKnownLiveBroadcastId: typeof cleanSettings.youtubeLastKnownLiveBroadcastId === 'string' ? cleanSettings.youtubeLastKnownLiveBroadcastId.slice(0, 128) : DEFAULT_OVERLAY_SETTINGS.youtubeLastKnownLiveBroadcastId,
     youtubeLastAutoScheduledFromBroadcastId: typeof cleanSettings.youtubeLastAutoScheduledFromBroadcastId === 'string' ? cleanSettings.youtubeLastAutoScheduledFromBroadcastId.slice(0, 128) : DEFAULT_OVERLAY_SETTINGS.youtubeLastAutoScheduledFromBroadcastId,
     showCountdown: typeof cleanSettings.showCountdown === 'boolean' ? cleanSettings.showCountdown : DEFAULT_OVERLAY_SETTINGS.showCountdown,

@@ -509,6 +509,7 @@ function LowBitrateContent() {
           privacyStatus: settings.youtubeSchedulePrivacy || 'public',
           latencyPreference: settings.youtubeScheduleLatency || 'low',
           streamId: settings.youtubeScheduleStreamId || undefined,
+          description: settings.youtubeScheduleDescription || '',
         }),
       });
       const data = await res.json().catch(() => ({}));

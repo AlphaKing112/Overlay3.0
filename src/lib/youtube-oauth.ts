@@ -3,9 +3,13 @@ import { kv } from '@vercel/kv';
 import { OverlayLogger } from '@/lib/logger';
 import { API_KEYS } from '@/utils/overlay-constants';
 import { OverlaySettings } from '@/types/settings';
-import { formatYoutubeTitleFromTwitch, sanitizeYoutubeTitle } from '@/lib/youtube-title-transform';
+import {
+  formatYoutubeTitleFromTwitch,
+  sanitizeYoutubeDescription,
+  sanitizeYoutubeTitle,
+} from '@/lib/youtube-title-transform';
 import { patchLatestOverlaySettings } from '@/lib/server-settings-store';
-export { sanitizeYoutubeTitle, formatYoutubeTitleFromTwitch };
+export { sanitizeYoutubeTitle, sanitizeYoutubeDescription, formatYoutubeTitleFromTwitch };
 
 const YOUTUBE_SECRETS_KV_KEY = 'youtube_oauth_secrets';
 
@@ -782,6 +786,7 @@ export async function createAndBindScheduledYoutubeStream(
   accessToken: string,
   options: {
     title: string;
+    description?: string;
     privacyStatus?: 'public' | 'unlisted' | 'private';
     latencyPreference?: 'normal' | 'low' | 'ultraLow';
     preferredStreamId?: string;
@@ -883,16 +888,19 @@ export async function createAndBindScheduledYoutubeStream(
       streams[0];
 
     const safeTitle = sanitizeYoutubeTitle(options.title) || 'YouTube Live Stream';
+    const safeDescription = options.description ? sanitizeYoutubeDescription(options.description) : '';
     const privacy = options.privacyStatus || 'public';
     const latency = options.latencyPreference || 'low';
     const scheduledStartTime = new Date(Date.now() + 60_000).toISOString();
 
     const insertUrl = 'https://www.googleapis.com/youtube/v3/liveBroadcasts?part=id,snippet,status,contentDetails';
+    const snippetPayload = {
+      title: safeTitle,
+      ...(safeDescription ? { description: safeDescription } : {}),
+      scheduledStartTime,
+    };
     const primaryPayload = {
-      snippet: {
-        title: safeTitle,
-        scheduledStartTime,
-      },
+      snippet: snippetPayload,
       status: {
         privacyStatus: privacy,
       },
@@ -927,10 +935,7 @@ export async function createAndBindScheduledYoutubeStream(
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          snippet: {
-            title: safeTitle,
-            scheduledStartTime,
-          },
+          snippet: snippetPayload,
           status: {
             privacyStatus: privacy,
           },
@@ -1157,6 +1162,7 @@ export async function tryAutoScheduleNextStreamOnEnd(params: {
     const title = await resolveFormattedYoutubeScheduleTitle(settings);
     const created = await createAndBindScheduledYoutubeStream(accessToken, {
       title,
+      description: settings.youtubeScheduleDescription || '',
       privacyStatus: settings.youtubeSchedulePrivacy || 'public',
       latencyPreference: settings.youtubeScheduleLatency || 'low',
       preferredStreamId: settings.youtubeScheduleStreamId || undefined,
