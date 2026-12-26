@@ -322,6 +322,7 @@ function LowBitrateContent() {
   const [ytSyncingNow, setYtSyncingNow] = useState<boolean>(false);
   const [ytEndingNow, setYtEndingNow] = useState<boolean>(false);
   const [ytSchedulingNow, setYtSchedulingNow] = useState<boolean>(false);
+  const [ytDeletingSchedule, setYtDeletingSchedule] = useState<boolean>(false);
   const [ytLiveStatus, setYtLiveStatus] = useState<YoutubeLiveDetectorStatus | null>(null);
   const [ytCheckingStatus, setYtCheckingStatus] = useState<boolean>(false);
   const showToastRef = useRef<((rawMessage: string, type?: 'success' | 'error' | 'info', durationMs?: number) => void) | null>(null);
@@ -527,6 +528,44 @@ function LowBitrateContent() {
       showToast(err instanceof Error ? err.message : 'Failed to schedule YouTube stream', 'error');
     } finally {
       setYtSchedulingNow(false);
+    }
+  };
+
+  const handleDeleteScheduledYoutubeStream = async () => {
+    const titleLabel = ytLiveStatus?.title || settings.youtubeLastSyncedTitle || 'this scheduled stream';
+    if (
+      typeof window !== 'undefined' &&
+      !window.confirm(`Delete upcoming scheduled YouTube stream "${titleLabel}" from YouTube Studio?`)
+    ) {
+      return;
+    }
+    setYtDeletingSchedule(true);
+    try {
+      const res = await fetch('/api/youtube/schedule-next', {
+        method: 'DELETE',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          broadcastId: ytLiveStatus?.broadcastId || undefined,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success) {
+        saveSettingsUpdates({
+          youtubeLastSyncedBroadcastId: '',
+          youtubeLastSyncedAt: Date.now(),
+          youtubeLastSyncStatus: data.message || 'Deleted scheduled YouTube stream',
+        });
+        showToast(data.message || 'Deleted scheduled YouTube stream!', 'success');
+        checkYoutubeLiveStatus(true);
+      } else {
+        showToast(data.error || 'Could not delete scheduled YouTube stream', 'error');
+        checkYoutubeLiveStatus(true);
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to delete scheduled YouTube stream', 'error');
+    } finally {
+      setYtDeletingSchedule(false);
     }
   };
 
@@ -3931,15 +3970,30 @@ function LowBitrateContent() {
                     ? `${typeof ytLiveStatus.concurrentViewers === 'number' ? `${ytLiveStatus.concurrentViewers} watching` : 'Broadcast live'}${ytLiveStatus.title ? ` • ${ytLiveStatus.title}` : ''}`
                     : ytLiveStatus?.title || `${settings.youtubeChannelTitle || 'YouTube'} ready`}
                 </span>
-                {ytLiveStatus?.watchUrl && (
-                  <a
-                    href={ytLiveStatus.watchUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    style={{ color: '#7dd3fc', textDecoration: 'none', fontWeight: 700, flexShrink: 0 }}
-                  >
-                    ↗ Watch
-                  </a>
+                {(ytLiveStatus?.broadcastId || ytLiveStatus?.watchUrl) && (
+                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+                    {(ytLiveStatus?.studioUrl || ytLiveStatus?.broadcastId) && (
+                      <a
+                        href={ytLiveStatus.studioUrl || `https://studio.youtube.com/video/${encodeURIComponent(ytLiveStatus.broadcastId!)}/livestreaming`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        style={{ color: '#c4b5fd', textDecoration: 'none', fontWeight: 700 }}
+                        title="Open in YouTube Studio Live Control Room"
+                      >
+                        ↗ Studio
+                      </a>
+                    )}
+                    {ytLiveStatus?.watchUrl && (
+                      <a
+                        href={ytLiveStatus.watchUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        style={{ color: '#7dd3fc', textDecoration: 'none', fontWeight: 700 }}
+                      >
+                        ↗ Watch
+                      </a>
+                    )}
+                  </div>
                 )}
               </div>
             </div>
@@ -4928,20 +4982,40 @@ function LowBitrateContent() {
                         {settings.youtubeAutoScheduleOnEnd ? '📅 Auto-Schedule On' : '📅 Auto-Schedule Off'}
                       </button>
                       {ytLiveStatus?.lifeCycleStatus === 'ready' || ytLiveStatus?.lifeCycleStatus === 'created' ? (
-                        <span
-                          title="An upcoming YouTube schedule already exists — no duplicate will be created"
-                          style={{
-                            background: 'rgba(56, 189, 248, 0.12)',
-                            border: '1px solid rgba(56, 189, 248, 0.35)',
-                            color: '#bae6fd',
-                            padding: '6px 12px',
-                            borderRadius: '8px',
-                            fontSize: '0.8rem',
-                            fontWeight: 700,
-                          }}
-                        >
-                          📅 Scheduled
-                        </span>
+                        <>
+                          <span
+                            title="An upcoming YouTube schedule already exists — no duplicate will be created"
+                            style={{
+                              background: 'rgba(56, 189, 248, 0.12)',
+                              border: '1px solid rgba(56, 189, 248, 0.35)',
+                              color: '#bae6fd',
+                              padding: '6px 12px',
+                              borderRadius: '8px',
+                              fontSize: '0.8rem',
+                              fontWeight: 700,
+                            }}
+                          >
+                            📅 Scheduled
+                          </span>
+                          <button
+                            type="button"
+                            onClick={handleDeleteScheduledYoutubeStream}
+                            disabled={ytDeletingSchedule}
+                            title="Delete the upcoming scheduled YouTube broadcast"
+                            style={{
+                              background: 'rgba(239, 68, 68, 0.16)',
+                              border: '1px solid rgba(239, 68, 68, 0.42)',
+                              color: '#fecaca',
+                              padding: '6px 10px',
+                              borderRadius: '8px',
+                              cursor: ytDeletingSchedule ? 'wait' : 'pointer',
+                              fontSize: '0.78rem',
+                              fontWeight: 700,
+                            }}
+                          >
+                            {ytDeletingSchedule ? '⏳...' : '🗑️ Delete'}
+                          </button>
+                        </>
                       ) : !ytLiveStatus?.isLive && !ytLiveStatus?.isStartingOrTesting ? (
                         <button
                           type="button"
@@ -4962,6 +5036,26 @@ function LowBitrateContent() {
                           {ytSchedulingNow ? '⏳ Scheduling...' : '📅 Schedule Next'}
                         </button>
                       ) : null}
+                      {(ytLiveStatus?.studioUrl || ytLiveStatus?.broadcastId) && (
+                        <a
+                          href={ytLiveStatus.studioUrl || `https://studio.youtube.com/video/${encodeURIComponent(ytLiveStatus.broadcastId!)}/livestreaming`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          style={{
+                            background: 'rgba(139, 92, 246, 0.16)',
+                            border: '1px solid rgba(139, 92, 246, 0.4)',
+                            color: '#ddd6fe',
+                            padding: '6px 10px',
+                            borderRadius: '8px',
+                            fontSize: '0.78rem',
+                            fontWeight: 700,
+                            textDecoration: 'none',
+                          }}
+                          title="Open in YouTube Studio Live Control Room"
+                        >
+                          ↗ Studio
+                        </a>
+                      )}
                       <button
                         type="button"
                         onClick={handleSyncYoutubeNow}

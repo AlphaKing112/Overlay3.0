@@ -33,6 +33,7 @@ export default function SettingsConfigPage() {
   const [ytSyncingNow, setYtSyncingNow] = useState(false);
   const [ytEndingNow, setYtEndingNow] = useState(false);
   const [ytSchedulingNow, setYtSchedulingNow] = useState(false);
+  const [ytDeletingSchedule, setYtDeletingSchedule] = useState(false);
   const [ytStreamKeys, setYtStreamKeys] = useState<YoutubeStreamKeyItem[]>([]);
   const [ytLoadingStreams, setYtLoadingStreams] = useState(false);
   const [ytActionFeedback, setYtActionFeedback] = useState<{ success?: boolean; message?: string } | null>(null);
@@ -520,6 +521,50 @@ export default function SettingsConfigPage() {
       });
     } finally {
       setYtSchedulingNow(false);
+    }
+  };
+
+  const handleDeleteScheduledYoutubeStream = async () => {
+    const titleLabel = ytLiveStatus?.title || settings.youtubeLastSyncedTitle || 'this scheduled stream';
+    if (
+      typeof window !== 'undefined' &&
+      !window.confirm(`Delete upcoming scheduled YouTube stream "${titleLabel}" from YouTube Studio?`)
+    ) {
+      return;
+    }
+    setYtDeletingSchedule(true);
+    setYtActionFeedback(null);
+    try {
+      const res = await authenticatedFetch('/api/youtube/schedule-next', {
+        method: 'DELETE',
+        body: JSON.stringify({
+          broadcastId: ytLiveStatus?.broadcastId || undefined,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success) {
+        setSettings((prev) => ({
+          ...prev,
+          youtubeLastSyncedBroadcastId: '',
+          youtubeLastSyncedAt: Date.now(),
+          youtubeLastSyncStatus: data.message || 'Deleted scheduled YouTube stream',
+        }));
+        setYtActionFeedback({ success: true, message: data.message || '🗑️ Deleted scheduled YouTube stream!' });
+        setToast({ type: 'saved', message: data.message || 'Deleted scheduled YouTube stream!' });
+        setTimeout(() => setToast(null), 4000);
+        checkYoutubeLiveStatus(true);
+      } else {
+        const msg = data.error || 'Could not delete scheduled YouTube stream';
+        setYtActionFeedback({ success: false, message: `❌ ${msg}` });
+        checkYoutubeLiveStatus(true);
+      }
+    } catch (err) {
+      setYtActionFeedback({
+        success: false,
+        message: `❌ ${err instanceof Error ? err.message : 'Delete schedule error'}`,
+      });
+    } finally {
+      setYtDeletingSchedule(false);
     }
   };
 
@@ -2495,6 +2540,11 @@ export default function SettingsConfigPage() {
                   ytLiveStatus &&
                   (ytLiveStatus.lifeCycleStatus === 'ready' || ytLiveStatus.lifeCycleStatus === 'created')
                 );
+                const ytStudioUrl =
+                  ytLiveStatus?.studioUrl ||
+                  (ytLiveStatus?.broadcastId
+                    ? `https://studio.youtube.com/video/${encodeURIComponent(ytLiveStatus.broadcastId)}/livestreaming`
+                    : undefined);
                 return (
                   <div className="yt-control-panel">
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
@@ -2547,12 +2597,23 @@ export default function SettingsConfigPage() {
                         </button>
 
                         {isYtScheduledReady ? (
-                          <span
-                            className="yt-schedule-ready-badge"
-                            title="An upcoming scheduled broadcast already exists on YouTube — no duplicate will be created"
-                          >
-                            📅 Schedule Already Exists
-                          </span>
+                          <>
+                            <span
+                              className="yt-schedule-ready-badge"
+                              title={`Scheduled broadcast "${ytLiveStatus?.title || ytLiveStatus?.broadcastId}" already exists on YouTube — no duplicate will be created`}
+                            >
+                              📅 Schedule Already Exists{ytLiveStatus?.broadcastId ? ` (${ytLiveStatus.broadcastId})` : ''}
+                            </span>
+                            <button
+                              type="button"
+                              className="btn btn-danger btn-small"
+                              onClick={handleDeleteScheduledYoutubeStream}
+                              disabled={ytDeletingSchedule}
+                              title="Delete the upcoming scheduled YouTube broadcast from YouTube Studio"
+                            >
+                              {ytDeletingSchedule ? '⏳ Deleting...' : '🗑️ Delete Schedule'}
+                            </button>
+                          </>
                         ) : !isYtActiveLive ? (
                           <button
                             type="button"
@@ -2589,6 +2650,18 @@ export default function SettingsConfigPage() {
                         >
                           {ytCheckingStatus ? '⏳ Checking...' : '📡 Check YouTube Live'}
                         </button>
+                        {ytStudioUrl && (
+                          <a
+                            href={ytStudioUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="btn btn-secondary btn-small"
+                            style={{ background: 'rgba(139, 92, 246, 0.16)', borderColor: 'rgba(139, 92, 246, 0.4)', color: '#ddd6fe' }}
+                            title="Open this broadcast directly in YouTube Studio Live Control Room"
+                          >
+                            ↗ Open in YT Studio
+                          </a>
+                        )}
                         {ytLiveStatus?.watchUrl && (
                           <a
                             href={ytLiveStatus.watchUrl}
@@ -2597,7 +2670,7 @@ export default function SettingsConfigPage() {
                             className="btn btn-secondary btn-small"
                             style={{ background: 'rgba(56, 189, 248, 0.14)', borderColor: 'rgba(56, 189, 248, 0.35)', color: '#7dd3fc' }}
                           >
-                            ↗ Open YT Stream
+                            ↗ Watch Page
                           </a>
                         )}
                       </div>

@@ -3,6 +3,7 @@ import { verifyAuth } from '@/lib/api-auth';
 import { loadLatestOverlaySettings, patchLatestOverlaySettings } from '@/lib/server-settings-store';
 import {
   createAndBindScheduledYoutubeStream,
+  deleteScheduledYoutubeBroadcast,
   getValidYoutubeAccessToken,
   resolveFormattedYoutubeScheduleTitle,
 } from '@/lib/youtube-oauth';
@@ -123,11 +124,95 @@ export async function POST(request: NextRequest) {
       privacyStatus: created.privacyStatus,
       lifeCycleStatus: created.lifeCycleStatus || 'ready',
       watchUrl: created.watchUrl,
+      studioUrl: created.studioUrl,
       message: statusMsg,
     });
   } catch (err) {
     return NextResponse.json(
       { success: false, error: err instanceof Error ? err.message : 'Unexpected schedule error' },
+      { status: 500 }
+    );
+  }
+}
+
+export async function DELETE(request: NextRequest) {
+  try {
+    const isAdmin = await verifyAuth();
+    if (!isAdmin) {
+      return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    }
+
+    const body = await request.json().catch(() => ({} as Record<string, unknown>));
+    const queryId = request.nextUrl.searchParams.get('broadcastId');
+    const preferredId =
+      typeof body?.broadcastId === 'string' && body.broadcastId.trim()
+        ? body.broadcastId.trim()
+        : queryId?.trim() || undefined;
+
+    const settings = (await loadLatestOverlaySettings()) || { ...DEFAULT_OVERLAY_SETTINGS };
+    if (!settings.youtubeConnected) {
+      return NextResponse.json(
+        { success: false, error: 'YouTube account is not connected yet.' },
+        { status: 400 }
+      );
+    }
+
+    const tokenResult = await getValidYoutubeAccessToken();
+    if ('error' in tokenResult) {
+      await patchLatestOverlaySettings({
+        ...(tokenResult.invalidGrant ? { youtubeConnected: false } : {}),
+        youtubeLastSyncStatus: `⚠️ ${tokenResult.error}`,
+        youtubeLastSyncedAt: Date.now(),
+      });
+      return NextResponse.json(
+        { success: false, error: tokenResult.error, invalidGrant: Boolean(tokenResult.invalidGrant) },
+        { status: 401 }
+      );
+    }
+
+    const deleted = await deleteScheduledYoutubeBroadcast(tokenResult.accessToken, preferredId);
+    if (!deleted.success) {
+      const msg = deleted.error || 'Could not delete scheduled YouTube stream';
+      await patchLatestOverlaySettings({
+        youtubeLastSyncStatus: `${deleted.noBroadcast ? 'ℹ️' : '❌'} ${msg}`,
+        youtubeLastSyncedAt: Date.now(),
+      });
+      return NextResponse.json(
+        {
+          success: false,
+          noBroadcast: Boolean(deleted.noBroadcast),
+          stillLive: Boolean(deleted.stillLive),
+          error: msg,
+        },
+        { status: deleted.stillLive ? 409 : deleted.noBroadcast ? 404 : 400 }
+      );
+    }
+
+    const nextStatusMsg = deleted.message || '🗑️ Deleted scheduled YouTube stream';
+    // Clear live tracking & keep idempotency marker so status polling does not immediately re-create a deleted schedule
+    const dedupMarker =
+      settings.youtubeLastKnownLiveBroadcastId ||
+      settings.youtubeLastAutoScheduledFromBroadcastId ||
+      deleted.broadcastId ||
+      '';
+
+    await patchLatestOverlaySettings({
+      youtubeLastKnownLiveBroadcastId: '',
+      youtubeLastSyncedBroadcastId: '',
+      youtubeLastAutoScheduledFromBroadcastId: dedupMarker,
+      youtubeLastSyncedAt: Date.now(),
+      youtubeLastSyncStatus: nextStatusMsg,
+    });
+
+    return NextResponse.json({
+      success: true,
+      broadcastId: deleted.broadcastId,
+      title: deleted.title,
+      message: nextStatusMsg,
+    });
+  } catch (err) {
+    return NextResponse.json(
+      { success: false, error: err instanceof Error ? err.message : 'Unexpected delete schedule error' },
       { status: 500 }
     );
   }

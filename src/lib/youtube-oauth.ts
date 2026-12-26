@@ -31,6 +31,7 @@ export interface YoutubeLiveDetectorStatus {
   concurrentViewers?: number | null;
   actualStartTime?: string | null;
   watchUrl?: string;
+  studioUrl?: string;
   checkedAt: number;
   cached?: boolean;
 }
@@ -53,6 +54,7 @@ export interface YoutubeScheduledBroadcastResult {
   privacyStatus?: string;
   lifeCycleStatus?: string;
   watchUrl?: string;
+  studioUrl?: string;
   alreadyScheduled?: boolean;
   stillLive?: boolean;
   noStreamKey?: boolean;
@@ -619,6 +621,7 @@ export async function fetchYoutubeLiveDetectorStatus(
     concurrentViewers,
     actualStartTime,
     watchUrl: broadcast.id ? `https://www.youtube.com/watch?v=${encodeURIComponent(broadcast.id)}` : undefined,
+    studioUrl: broadcast.id ? `https://studio.youtube.com/video/${encodeURIComponent(broadcast.id)}/livestreaming` : undefined,
     checkedAt: now,
     cached: false,
   };
@@ -817,6 +820,7 @@ export async function createAndBindScheduledYoutubeStream(
           privacyStatus: existing.status?.privacyStatus,
           lifeCycleStatus: life,
           watchUrl,
+          studioUrl: `https://studio.youtube.com/video/${encodeURIComponent(existing.id)}/livestreaming`,
           message: `📅 Upcoming YouTube stream already scheduled ("${existing.snippet?.title || existing.id}")`,
         };
         if (typeof globalThis !== 'undefined') {
@@ -976,6 +980,7 @@ export async function createAndBindScheduledYoutubeStream(
 
     const life = String((bindData as any)?.status?.lifeCycleStatus || 'ready');
     const watchUrl = `https://www.youtube.com/watch?v=${encodeURIComponent(createdId)}`;
+    const studioUrl = `https://studio.youtube.com/video/${encodeURIComponent(createdId)}/livestreaming`;
     const createdResult: YoutubeScheduledBroadcastResult = {
       success: true,
       broadcastId: createdId,
@@ -985,6 +990,7 @@ export async function createAndBindScheduledYoutubeStream(
       privacyStatus: privacy,
       lifeCycleStatus: life,
       watchUrl,
+      studioUrl,
       message: `📅 Scheduled next stream ("${safeTitle}") bound to "${chosenStream.title}"`,
     };
     if (typeof globalThis !== 'undefined') {
@@ -1004,6 +1010,93 @@ export async function createAndBindScheduledYoutubeStream(
       globalThis.__inFlightYoutubeScheduleCreate = undefined;
     }
   }
+}
+
+export async function deleteScheduledYoutubeBroadcast(
+  accessToken: string,
+  preferredBroadcastId?: string
+): Promise<{
+  success: boolean;
+  broadcastId?: string;
+  title?: string;
+  noBroadcast?: boolean;
+  stillLive?: boolean;
+  message?: string;
+  error?: string;
+}> {
+  const { broadcast, error: lookupError } = await findActiveOrUpcomingYoutubeBroadcast(accessToken);
+  if (lookupError) {
+    return { success: false, error: lookupError };
+  }
+
+  let targetId = broadcast?.id || '';
+  let targetLife = broadcast?.status?.lifeCycleStatus || '';
+  let targetTitle = broadcast?.snippet?.title || '';
+
+  if (!targetId && preferredBroadcastId) {
+    const direct = await getYoutubeBroadcastStatusById(accessToken, preferredBroadcastId);
+    if (direct.error) {
+      return { success: false, error: direct.error };
+    }
+    if (direct.lifeCycleStatus) {
+      targetId = preferredBroadcastId;
+      targetLife = direct.lifeCycleStatus;
+      targetTitle = direct.title || '';
+    }
+  }
+
+  if (!targetId) {
+    return {
+      success: false,
+      noBroadcast: true,
+      error: 'No upcoming scheduled YouTube stream found right now.',
+    };
+  }
+
+  if (targetLife === 'live' || targetLife === 'liveStarting' || targetLife === 'testing' || targetLife === 'testStarting') {
+    return {
+      success: false,
+      stillLive: true,
+      broadcastId: targetId,
+      error: `Cannot delete an active ${targetLife} broadcast — use End YouTube Stream instead.`,
+    };
+  }
+
+  if (targetLife !== 'ready' && targetLife !== 'created') {
+    return {
+      success: false,
+      noBroadcast: true,
+      error: `No deletable scheduled stream found (status: ${targetLife || 'unknown'}).`,
+    };
+  }
+
+  const delRes = await fetch(
+    `https://www.googleapis.com/youtube/v3/liveBroadcasts?id=${encodeURIComponent(targetId)}`,
+    {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${accessToken}` },
+      cache: 'no-store',
+    }
+  );
+
+  if (!delRes.ok) {
+    const errBody = await delRes.json().catch(() => ({} as Record<string, unknown>));
+    const apiErr = (errBody as { error?: { message?: string } })?.error?.message || `HTTP ${delRes.status}`;
+    return { success: false, broadcastId: targetId, error: `Failed to delete scheduled stream: ${apiErr}` };
+  }
+
+  if (typeof globalThis !== 'undefined') {
+    globalThis.__recentYoutubeScheduledBroadcast = undefined;
+  }
+  invalidateYoutubeLiveDetectorCache();
+
+  const label = targetTitle || targetId;
+  return {
+    success: true,
+    broadcastId: targetId,
+    title: label,
+    message: `🗑️ Deleted scheduled YouTube stream ("${label}")`,
+  };
 }
 
 /**
