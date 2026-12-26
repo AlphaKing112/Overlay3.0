@@ -25,6 +25,10 @@ export default function SettingsConfigPage() {
   const [clipTestStatus, setClipTestStatus] = useState<{ success?: boolean; message?: string } | null>(null);
   const [isCheckingSeToken, setIsCheckingSeToken] = useState(false);
   const [seTokenStatus, setSeTokenStatus] = useState<{ success?: boolean; message?: string } | null>(null);
+  const [keyTestStates, setKeyTestStates] = useState<
+    Record<string, { loading?: boolean; success?: boolean; message?: string }>
+  >({});
+  const [isTestingAllKeys, setIsTestingAllKeys] = useState(false);
   const [ytClientId, setYtClientId] = useState('');
   const [ytClientSecret, setYtClientSecret] = useState('');
   const [ytHasClientSecret, setYtHasClientSecret] = useState(false);
@@ -786,6 +790,122 @@ export default function SettingsConfigPage() {
     } finally {
       setIsCheckingSeToken(false);
     }
+  };
+
+  type KeyTestProvider = 'rtirl' | 'locationiq' | 'openweathermap' | 'pulsoid' | 'belabox' | 'twitch';
+
+  const handleTestApiKey = async (provider: KeyTestProvider, value?: string) => {
+    setKeyTestStates((prev) => ({
+      ...prev,
+      [provider]: { loading: true },
+    }));
+    try {
+      const res = await authenticatedFetch('/api/test-api-key', {
+        method: 'POST',
+        body: JSON.stringify({ provider, value: value ?? '' }),
+      });
+      const data = await res.json().catch(() => ({}));
+      setKeyTestStates((prev) => ({
+        ...prev,
+        [provider]: {
+          loading: false,
+          success: Boolean(res.ok && data.success),
+          message: data.message || data.error || `HTTP ${res.status}`,
+        },
+      }));
+    } catch (err) {
+      setKeyTestStates((prev) => ({
+        ...prev,
+        [provider]: {
+          loading: false,
+          success: false,
+          message: `❌ Test error: ${err instanceof Error ? err.message : 'Request failed'}`,
+        },
+      }));
+    }
+  };
+
+  const handleTestAllApiKeys = async () => {
+    setIsTestingAllKeys(true);
+    const tasks: Array<Promise<unknown>> = [];
+    if ((settings.rtirlPullKey || API_KEYS.RTIRL || '').trim()) {
+      tasks.push(handleTestApiKey('rtirl', settings.rtirlPullKey || ''));
+    }
+    if ((settings.locationIqKey || API_KEYS.LOCATIONIQ || '').trim()) {
+      tasks.push(handleTestApiKey('locationiq', settings.locationIqKey || ''));
+    }
+    if ((settings.openWeatherKey || API_KEYS.OPENWEATHER || '').trim()) {
+      tasks.push(handleTestApiKey('openweathermap', settings.openWeatherKey || ''));
+    }
+    if ((settings.pulsoidToken || API_KEYS.PULSOID || '').trim()) {
+      tasks.push(handleTestApiKey('pulsoid', settings.pulsoidToken || ''));
+    }
+    if ((settings.belaboxPublisherKey || '').trim()) {
+      tasks.push(handleTestApiKey('belabox', settings.belaboxPublisherKey || ''));
+    }
+    if ((settings.streamElementsToken || '').trim()) {
+      tasks.push(handleCheckSeToken());
+    }
+    if ((settings.twitchToken || '').trim()) {
+      tasks.push(handleTestApiKey('twitch', settings.twitchClientId || ''));
+    }
+    try {
+      await Promise.all(tasks);
+      if (tasks.length === 0) {
+        setToast({ type: 'error', message: 'No API keys configured to test yet.' });
+        setTimeout(() => setToast(null), 2500);
+      }
+    } finally {
+      setIsTestingAllKeys(false);
+    }
+  };
+
+  const renderKeyTestButton = (provider: KeyTestProvider, value: string | undefined, disabledWhenEmpty = true, label = '🔍 Test Key') => {
+    const state = keyTestStates[provider];
+    const hasVal = Boolean((value || '').trim());
+    const disabled = Boolean(state?.loading || (disabledWhenEmpty && !hasVal));
+    return (
+      <button
+        type="button"
+        onClick={() => handleTestApiKey(provider, value)}
+        disabled={disabled}
+        style={{
+          fontSize: '0.78em',
+          padding: '2px 8px',
+          borderRadius: '4px',
+          background: 'rgba(250, 204, 21, 0.15)',
+          border: '1px solid rgba(250, 204, 21, 0.4)',
+          color: '#facc15',
+          cursor: disabled ? 'not-allowed' : 'pointer',
+          fontWeight: 'bold',
+          opacity: disabled && !state?.loading ? 0.5 : 1,
+          whiteSpace: 'nowrap',
+        }}
+      >
+        {state?.loading ? '⏳ Testing...' : label}
+      </button>
+    );
+  };
+
+  const renderKeyTestBanner = (provider: KeyTestProvider) => {
+    const state = keyTestStates[provider];
+    if (!state || state.loading || !state.message) return null;
+    return (
+      <div
+        style={{
+          marginTop: '8px',
+          padding: '6px 10px',
+          borderRadius: '6px',
+          fontSize: '0.82em',
+          fontWeight: 'bold',
+          background: state.success ? 'rgba(83, 252, 25, 0.15)' : 'rgba(239, 68, 68, 0.15)',
+          border: `1px solid ${state.success ? 'rgba(83, 252, 25, 0.4)' : 'rgba(239, 68, 68, 0.4)'}`,
+          color: state.success ? '#53FC19' : '#fca5a5',
+        }}
+      >
+        {state.message}
+      </div>
+    );
   };
 
   // Export JSON
@@ -1832,15 +1952,27 @@ export default function SettingsConfigPage() {
               </span>
             }
             headerRight={
-              <button
-                type="button"
-                className="btn btn-secondary btn-small"
-                onClick={autoPopulateAllKeys}
-                style={{ background: 'rgba(168, 85, 247, 0.2)', border: '1px solid #a855f7', color: '#e9d5ff', fontWeight: 'bold', padding: '6px 12px', minHeight: '36px' }}
-                title="Auto-detect API keys from environment and save"
-              >
-                ⚡ Auto-Detect Keys
-              </button>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-small"
+                  onClick={handleTestAllApiKeys}
+                  disabled={isTestingAllKeys}
+                  style={{ background: 'rgba(250, 204, 21, 0.14)', border: '1px solid rgba(250, 204, 21, 0.45)', color: '#facc15', fontWeight: 'bold', padding: '6px 12px', minHeight: '36px' }}
+                  title="Test all configured API keys and tokens at once"
+                >
+                  {isTestingAllKeys ? '⏳ Testing...' : '🔍 Test All Keys'}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-small"
+                  onClick={autoPopulateAllKeys}
+                  style={{ background: 'rgba(168, 85, 247, 0.2)', border: '1px solid #a855f7', color: '#e9d5ff', fontWeight: 'bold', padding: '6px 12px', minHeight: '36px' }}
+                  title="Auto-detect API keys from environment and save"
+                >
+                  ⚡ Auto-Detect Keys
+                </button>
+              </div>
             }
             hidden={!isSectionVisible('apikeys')}
             isCollapsed={isSectionCollapsed('apikeys')}
@@ -1849,10 +1981,13 @@ export default function SettingsConfigPage() {
             <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
               
               <div>
-                <label className="input-label" style={{ fontWeight: 'bold', display: 'flex', justifyContent: 'space-between' }}>
-                  <span>RealtimeIRL Pull Key (GPS Tracking)</span>
-                  {API_KEYS.RTIRL && <span style={{ fontSize: '0.8em', color: '#4ade80' }}>⚡ Key detected in environment</span>}
-                </label>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  <label className="input-label" style={{ fontWeight: 'bold', margin: 0, display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                    <span>RealtimeIRL Pull Key (GPS Tracking)</span>
+                    {API_KEYS.RTIRL && <span style={{ fontSize: '0.8em', color: '#4ade80' }}>⚡ Key detected</span>}
+                  </label>
+                  {renderKeyTestButton('rtirl', settings.rtirlPullKey || API_KEYS.RTIRL)}
+                </div>
                 <input
                   type="password"
                   placeholder="Paste RTIRL Pull Key..."
@@ -1864,13 +1999,17 @@ export default function SettingsConfigPage() {
                 <span style={{ fontSize: '0.75em', opacity: 0.6, marginTop: '4px', display: 'block' }}>
                   RealtimeIRL pull key for GPS tracking. Overrides NEXT_PUBLIC_RTIRL_PULL_KEY directly in cloud database.
                 </span>
+                {renderKeyTestBanner('rtirl')}
               </div>
 
               <div>
-                <label className="input-label" style={{ fontWeight: 'bold', display: 'flex', justifyContent: 'space-between' }}>
-                  <span>LocationIQ API Key (Reverse Geocoding)</span>
-                  {API_KEYS.LOCATIONIQ && <span style={{ fontSize: '0.8em', color: '#4ade80' }}>⚡ Key detected in environment</span>}
-                </label>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  <label className="input-label" style={{ fontWeight: 'bold', margin: 0, display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                    <span>LocationIQ API Key (Reverse Geocoding)</span>
+                    {API_KEYS.LOCATIONIQ && <span style={{ fontSize: '0.8em', color: '#4ade80' }}>⚡ Key detected</span>}
+                  </label>
+                  {renderKeyTestButton('locationiq', settings.locationIqKey || API_KEYS.LOCATIONIQ)}
+                </div>
                 <input
                   type="password"
                   placeholder="Paste LocationIQ API Key..."
@@ -1882,13 +2021,17 @@ export default function SettingsConfigPage() {
                 <span style={{ fontSize: '0.75em', opacity: 0.6, marginTop: '4px', display: 'block' }}>
                   Used to convert GPS coordinates to city, street, and neighbourhood names.
                 </span>
+                {renderKeyTestBanner('locationiq')}
               </div>
 
               <div>
-                <label className="input-label" style={{ fontWeight: 'bold', display: 'flex', justifyContent: 'space-between' }}>
-                  <span>OpenWeatherMap API Key (Weather & Timezones)</span>
-                  {API_KEYS.OPENWEATHER && <span style={{ fontSize: '0.8em', color: '#4ade80' }}>⚡ Key detected in environment</span>}
-                </label>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  <label className="input-label" style={{ fontWeight: 'bold', margin: 0, display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                    <span>OpenWeatherMap API Key (Weather & Timezones)</span>
+                    {API_KEYS.OPENWEATHER && <span style={{ fontSize: '0.8em', color: '#4ade80' }}>⚡ Key detected</span>}
+                  </label>
+                  {renderKeyTestButton('openweathermap', settings.openWeatherKey || API_KEYS.OPENWEATHER)}
+                </div>
                 <input
                   type="password"
                   placeholder="Paste OpenWeatherMap API Key..."
@@ -1900,13 +2043,17 @@ export default function SettingsConfigPage() {
                 <span style={{ fontSize: '0.75em', opacity: 0.6, marginTop: '4px', display: 'block' }}>
                   Used to retrieve live weather conditions, temperatures, and local timezone.
                 </span>
+                {renderKeyTestBanner('openweathermap')}
               </div>
 
               <div>
-                <label className="input-label" style={{ fontWeight: 'bold', display: 'flex', justifyContent: 'space-between' }}>
-                  <span>Pulsoid Token (Heart Rate Monitor)</span>
-                  {API_KEYS.PULSOID && <span style={{ fontSize: '0.8em', color: '#4ade80' }}>⚡ Key detected in environment</span>}
-                </label>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  <label className="input-label" style={{ fontWeight: 'bold', margin: 0, display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                    <span>Pulsoid Token (Heart Rate Monitor)</span>
+                    {API_KEYS.PULSOID && <span style={{ fontSize: '0.8em', color: '#4ade80' }}>⚡ Key detected</span>}
+                  </label>
+                  {renderKeyTestButton('pulsoid', settings.pulsoidToken || API_KEYS.PULSOID, true, '🔍 Test Token')}
+                </div>
                 <input
                   type="password"
                   placeholder="Paste Pulsoid Token..."
@@ -1918,10 +2065,14 @@ export default function SettingsConfigPage() {
                 <span style={{ fontSize: '0.75em', opacity: 0.6, marginTop: '4px', display: 'block' }}>
                   Live heart rate monitor integration from Pulsoid.
                 </span>
+                {renderKeyTestBanner('pulsoid')}
               </div>
 
               <div>
-                <label className="input-label" style={{ fontWeight: 'bold' }}>📡 Belabox Publisher Key</label>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  <label className="input-label" style={{ fontWeight: 'bold', margin: 0 }}>📡 Belabox Publisher Key</label>
+                  {renderKeyTestButton('belabox', settings.belaboxPublisherKey)}
+                </div>
                 <input
                   type="password"
                   placeholder="Enter your Belabox publisher key..."
@@ -1933,6 +2084,7 @@ export default function SettingsConfigPage() {
                 <span style={{ fontSize: '0.75em', opacity: 0.6, marginTop: '4px', display: 'block' }}>
                   Automatically fetches live bitrate stats from https://stats.srt.belabox.net.
                 </span>
+                {renderKeyTestBanner('belabox')}
               </div>
 
               <div>
@@ -1986,19 +2138,52 @@ export default function SettingsConfigPage() {
                 )}
               </div>
 
-              <div>
-                <label className="input-label" style={{ fontWeight: 'bold' }}>Twitch Client ID Override</label>
-                <input
-                  type="text"
-                  placeholder="Twitch Client ID..."
-                  className="text-input"
-                  value={settings.twitchClientId || ''}
-                  onChange={(e) => handleSettingsChange({ twitchClientId: e.target.value })}
-                  style={{ width: '100%', fontFamily: 'monospace', marginTop: '4px' }}
-                />
-                <span style={{ fontSize: '0.75em', opacity: 0.6, marginTop: '4px', display: 'block' }}>
-                  Custom Twitch App Client ID if using your own registered Twitch application.
+              <div
+                style={{
+                  background: 'rgba(145, 70, 255, 0.06)',
+                  border: '1px solid rgba(145, 70, 255, 0.25)',
+                  borderRadius: '10px',
+                  padding: '12px 14px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '8px',
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                    <span style={{ fontWeight: 'bold', fontSize: '0.9em' }}>🟣 Twitch Connection</span>
+                    <span style={{ fontSize: '0.78em', fontWeight: 700, color: settings.twitchToken ? '#4ade80' : '#94a3b8' }}>
+                      {settings.twitchToken ? `✓ Logged in${settings.twitchUsername ? ` as @${settings.twitchUsername}` : ''}` : 'Not logged in'}
+                    </span>
+                  </div>
+                  {renderKeyTestButton('twitch', settings.twitchClientId, false, '🔍 Test Twitch Token')}
+                </div>
+                <span style={{ fontSize: '0.75em', opacity: 0.72 }}>
+                  Logging in via <strong>Twitch Login</strong> automatically handles your Client ID — no manual Client ID override is needed.
                 </span>
+                {renderKeyTestBanner('twitch')}
+                <details style={{ marginTop: '2px' }}>
+                  <summary style={{ fontSize: '0.76em', opacity: 0.7, cursor: 'pointer', userSelect: 'none' }}>
+                    ⚙️ Advanced: Custom Twitch Client ID Override (only if pasting a token from your own Twitch app)
+                  </summary>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '8px', flexWrap: 'wrap' }}>
+                    <input
+                      type="text"
+                      placeholder="Twitch Client ID..."
+                      className="text-input"
+                      value={settings.twitchClientId || ''}
+                      onChange={(e) => handleSettingsChange({ twitchClientId: e.target.value })}
+                      style={{ flex: '1 1 220px', fontFamily: 'monospace', margin: 0 }}
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-small"
+                      onClick={() => handleSettingsChange({ twitchClientId: API_KEYS.TWITCH_CLIENT_ID || 'xjl7wqa2c3pyrb7u1d9wyzp6xlyyiw' })}
+                    >
+                      ↺ Reset Default
+                    </button>
+                  </div>
+                </details>
               </div>
 
             </div>
