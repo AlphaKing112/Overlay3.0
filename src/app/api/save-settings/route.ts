@@ -129,6 +129,20 @@ async function handlePOST(request: NextRequest) {
         settings.youtubeLastKnownLiveBroadcastId = existingSettings.youtubeLastKnownLiveBroadcastId;
         settings.youtubeLastAutoScheduledFromBroadcastId = existingSettings.youtubeLastAutoScheduledFromBroadcastId;
       }
+
+      // Server-owned YouTube live tracking & auto-schedule idempotency IDs should not be clobbered by client form saves
+      if (
+        updates &&
+        updates.youtubeConnected === undefined &&
+        updates.youtubeHasClientConfig === undefined
+      ) {
+        if (typeof existingSettings.youtubeLastKnownLiveBroadcastId === 'string') {
+          settings.youtubeLastKnownLiveBroadcastId = existingSettings.youtubeLastKnownLiveBroadcastId;
+        }
+        if (typeof existingSettings.youtubeLastAutoScheduledFromBroadcastId === 'string') {
+          settings.youtubeLastAutoScheduledFromBroadcastId = existingSettings.youtubeLastAutoScheduledFromBroadcastId;
+        }
+      }
     }
     
     const startTime = Date.now();

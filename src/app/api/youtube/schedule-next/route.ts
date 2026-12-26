@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyAuth } from '@/lib/api-auth';
-import { loadLatestOverlaySettings, persistOverlaySettings } from '@/lib/server-settings-store';
+import { loadLatestOverlaySettings, patchLatestOverlaySettings } from '@/lib/server-settings-store';
 import {
   createAndBindScheduledYoutubeStream,
   getValidYoutubeAccessToken,
@@ -30,8 +30,7 @@ export async function POST(request: NextRequest) {
 
     const tokenResult = await getValidYoutubeAccessToken();
     if ('error' in tokenResult) {
-      await persistOverlaySettings({
-        ...settings,
+      await patchLatestOverlaySettings({
         ...(tokenResult.invalidGrant ? { youtubeConnected: false } : {}),
         youtubeLastSyncStatus: `⚠️ ${tokenResult.error}`,
         youtubeLastSyncedAt: Date.now(),
@@ -86,8 +85,11 @@ export async function POST(request: NextRequest) {
     });
 
     if (!created.success) {
-      await persistOverlaySettings({
-        ...effectiveSettings,
+      await patchLatestOverlaySettings({
+        youtubeTitleReplacements: effectiveReplacements,
+        youtubeSchedulePrivacy: privacy,
+        youtubeScheduleLatency: latency,
+        youtubeScheduleStreamId: preferredStreamId || '',
         youtubeLastSyncStatus: `❌ ${created.error || 'Could not schedule stream'}`,
         youtubeLastSyncedAt: Date.now(),
       });
@@ -100,8 +102,11 @@ export async function POST(request: NextRequest) {
     const statusMsg =
       created.message || `📅 Scheduled next stream ("${created.title}")`;
 
-    await persistOverlaySettings({
-      ...effectiveSettings,
+    await patchLatestOverlaySettings({
+      youtubeTitleReplacements: effectiveReplacements,
+      youtubeSchedulePrivacy: privacy,
+      youtubeScheduleLatency: latency,
+      youtubeScheduleStreamId: preferredStreamId || '',
       youtubeLastSyncedBroadcastId: created.broadcastId || settings.youtubeLastSyncedBroadcastId,
       youtubeLastSyncedTitle: created.title || settings.youtubeLastSyncedTitle,
       youtubeLastSyncedAt: Date.now(),

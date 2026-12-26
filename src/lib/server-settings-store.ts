@@ -1,7 +1,7 @@
 import { kv } from '@vercel/kv';
 import { broadcastSettings } from '@/lib/settings-broadcast';
 import { OverlayLogger } from '@/lib/logger';
-import { OverlaySettings } from '@/types/settings';
+import { DEFAULT_OVERLAY_SETTINGS, OverlaySettings } from '@/types/settings';
 
 /** Reads the latest settings from Vercel KV, falling back to in-memory lambda cache on transient failures. */
 export async function loadLatestOverlaySettings(): Promise<OverlaySettings | null> {
@@ -40,5 +40,15 @@ export async function persistOverlaySettings(updatedSettings: OverlaySettings): 
   }
 
   await broadcastSettings(updatedSettings);
+}
+
+/** Merges a partial patch onto the freshest KV settings right before persisting so concurrent YouTube updates do not clobber each other. */
+export async function patchLatestOverlaySettings(
+  patch: Partial<OverlaySettings>
+): Promise<OverlaySettings> {
+  const current = (await loadLatestOverlaySettings()) || { ...DEFAULT_OVERLAY_SETTINGS };
+  const next: OverlaySettings = { ...current, ...patch };
+  await persistOverlaySettings(next);
+  return next;
 }
 

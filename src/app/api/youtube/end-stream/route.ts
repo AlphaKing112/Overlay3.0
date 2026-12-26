@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { verifyAuth } from '@/lib/api-auth';
-import { loadLatestOverlaySettings, persistOverlaySettings } from '@/lib/server-settings-store';
+import { loadLatestOverlaySettings, patchLatestOverlaySettings } from '@/lib/server-settings-store';
 import {
   endYoutubeBroadcast,
   getValidYoutubeAccessToken,
@@ -29,8 +29,7 @@ export async function POST() {
     const tokenResult = await getValidYoutubeAccessToken();
     if ('error' in tokenResult) {
       const nextStatus = `⚠️ ${tokenResult.error}`;
-      await persistOverlaySettings({
-        ...settings,
+      await patchLatestOverlaySettings({
         ...(tokenResult.invalidGrant ? { youtubeConnected: false } : {}),
         youtubeLastSyncStatus: nextStatus,
         youtubeLastSyncedAt: Date.now(),
@@ -45,8 +44,7 @@ export async function POST() {
     if (!result.success) {
       const errText = result.error || 'Could not end YouTube stream';
       const prefix = result.noBroadcast ? 'ℹ️' : '❌';
-      await persistOverlaySettings({
-        ...settings,
+      await patchLatestOverlaySettings({
         youtubeLastSyncStatus: `${prefix} ${errText}`,
         youtubeLastSyncedAt: Date.now(),
       });
@@ -60,13 +58,12 @@ export async function POST() {
     const message = `🛑 Ended YouTube stream ("${endedTitle}")`;
     invalidateYoutubeLiveDetectorCache();
 
-    const postEndSettings = {
-      ...settings,
+    const postEndSettings = await patchLatestOverlaySettings({
       youtubeLastKnownLiveBroadcastId: '',
       youtubeLastSyncedBroadcastId: '',
       youtubeLastSyncedAt: Date.now(),
       youtubeLastSyncStatus: message,
-    };
+    });
 
     if (settings.youtubeAutoScheduleOnEnd && result.broadcastId) {
       const autoRes = await tryAutoScheduleNextStreamOnEnd({
@@ -77,6 +74,7 @@ export async function POST() {
       const scheduled = autoRes.scheduled;
       if (scheduled?.success && scheduled.broadcastId) {
         const combinedMsg = `🛑 Ended "${endedTitle}" & 📅 scheduled next stream ("${scheduled.title || 'Live'}")`;
+        await patchLatestOverlaySettings({ youtubeLastSyncStatus: combinedMsg });
         return NextResponse.json({
           success: true,
           broadcastId: result.broadcastId,
@@ -93,8 +91,6 @@ export async function POST() {
         });
       }
     }
-
-    await persistOverlaySettings(postEndSettings);
 
     return NextResponse.json({
       success: true,

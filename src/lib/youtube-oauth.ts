@@ -4,7 +4,7 @@ import { OverlayLogger } from '@/lib/logger';
 import { API_KEYS } from '@/utils/overlay-constants';
 import { OverlaySettings } from '@/types/settings';
 import { formatYoutubeTitleFromTwitch, sanitizeYoutubeTitle } from '@/lib/youtube-title-transform';
-import { persistOverlaySettings } from '@/lib/server-settings-store';
+import { patchLatestOverlaySettings } from '@/lib/server-settings-store';
 export { sanitizeYoutubeTitle, formatYoutubeTitleFromTwitch };
 
 const YOUTUBE_SECRETS_KV_KEY = 'youtube_oauth_secrets';
@@ -64,6 +64,8 @@ declare global {
   var __cachedYoutubeOAuthSecrets: YoutubeOAuthSecrets | undefined;
   var __cachedYoutubeLiveDetector: { data: YoutubeLiveDetectorStatus; expiresAt: number } | undefined;
   var __inFlightYoutubeAutoSchedule: Set<string> | undefined;
+  var __inFlightYoutubeScheduleCreate: Promise<YoutubeScheduledBroadcastResult> | undefined;
+  var __recentYoutubeScheduledBroadcast: { result: YoutubeScheduledBroadcastResult; createdAt: number } | undefined;
 }
 
 export function invalidateYoutubeLiveDetectorCache(): void {
@@ -278,11 +280,64 @@ const BROADCAST_PRIORITY: Record<string, number> = {
   created: 1,
 };
 
+function pickBestBroadcastCandidate(items: YoutubeBroadcastItem[]): YoutubeBroadcastItem | null {
+  const seen = new Map<string, YoutubeBroadcastItem>();
+  for (const item of items) {
+    if (!item?.id) continue;
+    const life = item.status?.lifeCycleStatus || '';
+    if (!(life in BROADCAST_PRIORITY)) continue;
+    if (!seen.has(item.id)) {
+      seen.set(item.id, item);
+    }
+  }
+
+  const candidates = Array.from(seen.values()).sort((a, b) => {
+    const pDiff =
+      (BROADCAST_PRIORITY[b.status?.lifeCycleStatus || ''] || 0) -
+      (BROADCAST_PRIORITY[a.status?.lifeCycleStatus || ''] || 0);
+    if (pDiff !== 0) return pDiff;
+    const aTime = Date.parse(a.snippet?.scheduledStartTime || '') || 0;
+    const bTime = Date.parse(b.snippet?.scheduledStartTime || '') || 0;
+    return bTime - aTime;
+  });
+
+  return candidates[0] || null;
+}
+
 export async function findActiveOrUpcomingYoutubeBroadcast(
   accessToken: string
 ): Promise<{ broadcast: YoutubeBroadcastItem | null; error?: string }> {
+  // Query active + upcoming explicitly so completed historical broadcasts never crowd out an existing schedule
+  const [activeRes, upcomingRes] = await Promise.all([
+    fetch('https://www.googleapis.com/youtube/v3/liveBroadcasts?part=id,snippet,status&broadcastStatus=active&maxResults=25', {
+      headers: { Authorization: `Bearer ${accessToken}` },
+      cache: 'no-store',
+    }),
+    fetch('https://www.googleapis.com/youtube/v3/liveBroadcasts?part=id,snippet,status&broadcastStatus=upcoming&maxResults=25', {
+      headers: { Authorization: `Bearer ${accessToken}` },
+      cache: 'no-store',
+    }),
+  ]);
+
+  if (activeRes.ok && upcomingRes.ok) {
+    const [activeData, upcomingData] = await Promise.all([
+      activeRes.json().catch(() => ({} as Record<string, unknown>)),
+      upcomingRes.json().catch(() => ({} as Record<string, unknown>)),
+    ]);
+    const combined: YoutubeBroadcastItem[] = [
+      ...(Array.isArray((activeData as { items?: unknown[] })?.items)
+        ? ((activeData as { items: YoutubeBroadcastItem[] }).items)
+        : []),
+      ...(Array.isArray((upcomingData as { items?: unknown[] })?.items)
+        ? ((upcomingData as { items: YoutubeBroadcastItem[] }).items)
+        : []),
+    ];
+    return { broadcast: pickBestBroadcastCandidate(combined) };
+  }
+
+  // Fallback to mine=true if a channel returns an unexpected error on broadcastStatus queries
   const res = await fetch(
-    'https://www.googleapis.com/youtube/v3/liveBroadcasts?part=id,snippet,status&mine=true&maxResults=15',
+    'https://www.googleapis.com/youtube/v3/liveBroadcasts?part=id,snippet,status&mine=true&maxResults=50',
     {
       headers: { Authorization: `Bearer ${accessToken}` },
       cache: 'no-store',
@@ -296,21 +351,7 @@ export async function findActiveOrUpcomingYoutubeBroadcast(
   }
 
   const items = Array.isArray(data?.items) ? (data.items as YoutubeBroadcastItem[]) : [];
-  const candidates = items
-    .filter((item) => {
-      const life = item.status?.lifeCycleStatus || '';
-      return life in BROADCAST_PRIORITY;
-    })
-    .sort((a, b) => {
-      const pDiff = (BROADCAST_PRIORITY[b.status?.lifeCycleStatus || ''] || 0) -
-        (BROADCAST_PRIORITY[a.status?.lifeCycleStatus || ''] || 0);
-      if (pDiff !== 0) return pDiff;
-      const aTime = Date.parse(a.snippet?.scheduledStartTime || '') || 0;
-      const bTime = Date.parse(b.snippet?.scheduledStartTime || '') || 0;
-      return bTime - aTime;
-    });
-
-  return { broadcast: candidates[0] || null };
+  return { broadcast: pickBestBroadcastCandidate(items) };
 }
 
 export async function updateYoutubeBroadcastTitle(
@@ -744,9 +785,17 @@ export async function createAndBindScheduledYoutubeStream(
     skipDuplicateUpcomingCheck?: boolean;
   }
 ): Promise<YoutubeScheduledBroadcastResult> {
-  // Check existing broadcasts so we don't create duplicates on the same stream key
-  if (!options.skipDuplicateUpcomingCheck) {
-    const { broadcast: existing } = await findActiveOrUpcomingYoutubeBroadcast(accessToken);
+  // Coalesce concurrent schedule creation requests so double-clicks or parallel checks never create duplicates
+  if (typeof globalThis !== 'undefined' && globalThis.__inFlightYoutubeScheduleCreate) {
+    return globalThis.__inFlightYoutubeScheduleCreate;
+  }
+
+  const runCreate = async (): Promise<YoutubeScheduledBroadcastResult> => {
+    // Always verify whether an active or upcoming broadcast already exists
+    const { broadcast: existing, error: existingErr } = await findActiveOrUpcomingYoutubeBroadcast(accessToken);
+    if (existingErr) {
+      return { success: false, error: `Could not check existing YouTube broadcasts: ${existingErr}` };
+    }
     if (existing) {
       const life = existing.status?.lifeCycleStatus || '';
       const watchUrl = `https://www.youtube.com/watch?v=${encodeURIComponent(existing.id)}`;
@@ -760,7 +809,7 @@ export async function createAndBindScheduledYoutubeStream(
         };
       }
       if (life === 'ready' || life === 'created') {
-        return {
+        const alreadyResult: YoutubeScheduledBroadcastResult = {
           success: true,
           alreadyScheduled: true,
           broadcastId: existing.id,
@@ -770,137 +819,191 @@ export async function createAndBindScheduledYoutubeStream(
           watchUrl,
           message: `📅 Upcoming YouTube stream already scheduled ("${existing.snippet?.title || existing.id}")`,
         };
+        if (typeof globalThis !== 'undefined') {
+          globalThis.__recentYoutubeScheduledBroadcast = { result: alreadyResult, createdAt: Date.now() };
+        }
+        return alreadyResult;
       }
     }
-  }
 
-  const { streams, error: streamsErr } = await listYoutubeReusableStreams(accessToken);
-  if (streamsErr) {
-    return { success: false, error: `Could not load YouTube stream keys: ${streamsErr}` };
-  }
-  if (streams.length === 0) {
-    return {
-      success: false,
-      noStreamKey: true,
-      error: 'No reusable YouTube stream key found — open YouTube Studio → Go Live once to initialize a stream key.',
-    };
-  }
+    // Also guard against brief YouTube read-index propagation lag right after creating a broadcast
+    if (
+      typeof globalThis !== 'undefined' &&
+      globalThis.__recentYoutubeScheduledBroadcast &&
+      Date.now() - globalThis.__recentYoutubeScheduledBroadcast.createdAt < 25_000 &&
+      globalThis.__recentYoutubeScheduledBroadcast.result.broadcastId
+    ) {
+      const recentId = globalThis.__recentYoutubeScheduledBroadcast.result.broadcastId;
+      const directCheck = await getYoutubeBroadcastStatusById(accessToken, recentId);
+      if (directCheck.lifeCycleStatus === 'ready' || directCheck.lifeCycleStatus === 'created') {
+        return {
+          ...globalThis.__recentYoutubeScheduledBroadcast.result,
+          alreadyScheduled: true,
+          title: directCheck.title || globalThis.__recentYoutubeScheduledBroadcast.result.title,
+          lifeCycleStatus: directCheck.lifeCycleStatus,
+          message: `📅 Upcoming YouTube stream already scheduled ("${directCheck.title || recentId}")`,
+        };
+      }
+      if (
+        directCheck.lifeCycleStatus === 'live' ||
+        directCheck.lifeCycleStatus === 'liveStarting' ||
+        directCheck.lifeCycleStatus === 'testing' ||
+        directCheck.lifeCycleStatus === 'testStarting'
+      ) {
+        return {
+          success: false,
+          stillLive: true,
+          broadcastId: recentId,
+          lifeCycleStatus: directCheck.lifeCycleStatus,
+          error: `An active YouTube broadcast is still ${directCheck.lifeCycleStatus} — wait until it ends before scheduling the next one.`,
+        };
+      }
+    }
 
-  const chosenStream =
-    (options.preferredStreamId && streams.find((s) => s.id === options.preferredStreamId)) ||
-    streams.find((s) => s.isReusable && s.title.toLowerCase().includes('default stream key')) ||
-    streams.find((s) => s.isReusable) ||
-    streams[0];
+    const { streams, error: streamsErr } = await listYoutubeReusableStreams(accessToken);
+    if (streamsErr) {
+      return { success: false, error: `Could not load YouTube stream keys: ${streamsErr}` };
+    }
+    if (streams.length === 0) {
+      return {
+        success: false,
+        noStreamKey: true,
+        error: 'No reusable YouTube stream key found — open YouTube Studio → Go Live once to initialize a stream key.',
+      };
+    }
 
-  const safeTitle = sanitizeYoutubeTitle(options.title) || 'YouTube Live Stream';
-  const privacy = options.privacyStatus || 'public';
-  const latency = options.latencyPreference || 'low';
-  const scheduledStartTime = new Date(Date.now() + 60_000).toISOString();
+    const chosenStream =
+      (options.preferredStreamId && streams.find((s) => s.id === options.preferredStreamId)) ||
+      streams.find((s) => s.isReusable && s.title.toLowerCase().includes('default stream key')) ||
+      streams.find((s) => s.isReusable) ||
+      streams[0];
 
-  const insertUrl = 'https://www.googleapis.com/youtube/v3/liveBroadcasts?part=id,snippet,status,contentDetails';
-  const primaryPayload = {
-    snippet: {
-      title: safeTitle,
-      scheduledStartTime,
-    },
-    status: {
-      privacyStatus: privacy,
-    },
-    contentDetails: {
-      enableAutoStart: true,
-      enableAutoStop: true,
-      enableDvr: true,
-      latencyPreference: latency,
-      monitorStream: {
-        enableMonitorStream: false,
+    const safeTitle = sanitizeYoutubeTitle(options.title) || 'YouTube Live Stream';
+    const privacy = options.privacyStatus || 'public';
+    const latency = options.latencyPreference || 'low';
+    const scheduledStartTime = new Date(Date.now() + 60_000).toISOString();
+
+    const insertUrl = 'https://www.googleapis.com/youtube/v3/liveBroadcasts?part=id,snippet,status,contentDetails';
+    const primaryPayload = {
+      snippet: {
+        title: safeTitle,
+        scheduledStartTime,
       },
-    },
-  };
+      status: {
+        privacyStatus: privacy,
+      },
+      contentDetails: {
+        enableAutoStart: true,
+        enableAutoStop: true,
+        enableDvr: true,
+        latencyPreference: latency,
+        monitorStream: {
+          enableMonitorStream: false,
+        },
+      },
+    };
 
-  let insertRes = await fetch(insertUrl, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${accessToken}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify(primaryPayload),
-    cache: 'no-store',
-  });
-  let insertData = await insertRes.json().catch(() => ({} as Record<string, unknown>));
-
-  // Fallback without optional latency/monitor fields if channel/stream rejects any optional field with 400
-  if (!insertRes.ok && insertRes.status === 400) {
-    insertRes = await fetch(insertUrl, {
+    let insertRes = await fetch(insertUrl, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${accessToken}`,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({
-        snippet: {
-          title: safeTitle,
-          scheduledStartTime,
-        },
-        status: {
-          privacyStatus: privacy,
-        },
-        contentDetails: {
-          enableAutoStart: true,
-          enableAutoStop: true,
-        },
-      }),
+      body: JSON.stringify(primaryPayload),
       cache: 'no-store',
     });
-    insertData = await insertRes.json().catch(() => ({} as Record<string, unknown>));
-  }
+    let insertData = await insertRes.json().catch(() => ({} as Record<string, unknown>));
 
-  if (!insertRes.ok || typeof (insertData as any)?.id !== 'string') {
-    const apiErr = (insertData as { error?: { message?: string } })?.error?.message || `HTTP ${insertRes.status}`;
-    return { success: false, error: `Could not create scheduled broadcast: ${apiErr}` };
-  }
-
-  const createdId = String((insertData as any).id);
-
-  // Bind broadcast to the selected static stream key
-  const bindRes = await fetch(
-    `https://www.googleapis.com/youtube/v3/liveBroadcasts/bind?id=${encodeURIComponent(createdId)}&streamId=${encodeURIComponent(chosenStream.id)}&part=id,snippet,status,contentDetails`,
-    {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${accessToken}` },
-      cache: 'no-store',
+    // Fallback without optional latency/monitor fields if channel/stream rejects any optional field with 400
+    if (!insertRes.ok && insertRes.status === 400) {
+      insertRes = await fetch(insertUrl, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          snippet: {
+            title: safeTitle,
+            scheduledStartTime,
+          },
+          status: {
+            privacyStatus: privacy,
+          },
+          contentDetails: {
+            enableAutoStart: true,
+            enableAutoStop: true,
+          },
+        }),
+        cache: 'no-store',
+      });
+      insertData = await insertRes.json().catch(() => ({} as Record<string, unknown>));
     }
-  );
-  const bindData = await bindRes.json().catch(() => ({} as Record<string, unknown>));
 
-  if (!bindRes.ok) {
-    // Clean up orphaned unbound broadcast so failed binds don't clutter Studio
-    fetch(`https://www.googleapis.com/youtube/v3/liveBroadcasts?id=${encodeURIComponent(createdId)}`, {
-      method: 'DELETE',
-      headers: { Authorization: `Bearer ${accessToken}` },
-      cache: 'no-store',
-    }).catch(() => {});
-    const bindErr = (bindData as { error?: { message?: string } })?.error?.message || `HTTP ${bindRes.status}`;
-    return {
-      success: false,
-      error: `Failed to bind stream key "${chosenStream.title}": ${bindErr}`,
+    if (!insertRes.ok || typeof (insertData as any)?.id !== 'string') {
+      const apiErr = (insertData as { error?: { message?: string } })?.error?.message || `HTTP ${insertRes.status}`;
+      return { success: false, error: `Could not create scheduled broadcast: ${apiErr}` };
+    }
+
+    const createdId = String((insertData as any).id);
+
+    // Bind broadcast to the selected static stream key
+    const bindRes = await fetch(
+      `https://www.googleapis.com/youtube/v3/liveBroadcasts/bind?id=${encodeURIComponent(createdId)}&streamId=${encodeURIComponent(chosenStream.id)}&part=id,snippet,status,contentDetails`,
+      {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${accessToken}` },
+        cache: 'no-store',
+      }
+    );
+    const bindData = await bindRes.json().catch(() => ({} as Record<string, unknown>));
+
+    if (!bindRes.ok) {
+      // Clean up orphaned unbound broadcast so failed binds don't clutter Studio
+      fetch(`https://www.googleapis.com/youtube/v3/liveBroadcasts?id=${encodeURIComponent(createdId)}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${accessToken}` },
+        cache: 'no-store',
+      }).catch(() => {});
+      const bindErr = (bindData as { error?: { message?: string } })?.error?.message || `HTTP ${bindRes.status}`;
+      return {
+        success: false,
+        error: `Failed to bind stream key "${chosenStream.title}": ${bindErr}`,
+      };
+    }
+
+    invalidateYoutubeLiveDetectorCache();
+
+    const life = String((bindData as any)?.status?.lifeCycleStatus || 'ready');
+    const watchUrl = `https://www.youtube.com/watch?v=${encodeURIComponent(createdId)}`;
+    const createdResult: YoutubeScheduledBroadcastResult = {
+      success: true,
+      broadcastId: createdId,
+      title: safeTitle,
+      streamId: chosenStream.id,
+      streamTitle: chosenStream.title,
+      privacyStatus: privacy,
+      lifeCycleStatus: life,
+      watchUrl,
+      message: `📅 Scheduled next stream ("${safeTitle}") bound to "${chosenStream.title}"`,
     };
-  }
-
-  invalidateYoutubeLiveDetectorCache();
-
-  const life = String((bindData as any)?.status?.lifeCycleStatus || 'ready');
-  const watchUrl = `https://www.youtube.com/watch?v=${encodeURIComponent(createdId)}`;
-  return {
-    success: true,
-    broadcastId: createdId,
-    title: safeTitle,
-    streamId: chosenStream.id,
-    streamTitle: chosenStream.title,
-    privacyStatus: privacy,
-    lifeCycleStatus: life,
-    watchUrl,
-    message: `📅 Scheduled next stream ("${safeTitle}") bound to "${chosenStream.title}"`,
+    if (typeof globalThis !== 'undefined') {
+      globalThis.__recentYoutubeScheduledBroadcast = { result: createdResult, createdAt: Date.now() };
+    }
+    return createdResult;
   };
+
+  const promise = runCreate();
+  if (typeof globalThis !== 'undefined') {
+    globalThis.__inFlightYoutubeScheduleCreate = promise;
+  }
+  try {
+    return await promise;
+  } finally {
+    if (typeof globalThis !== 'undefined' && globalThis.__inFlightYoutubeScheduleCreate === promise) {
+      globalThis.__inFlightYoutubeScheduleCreate = undefined;
+    }
+  }
 }
 
 /**
@@ -970,8 +1073,7 @@ export async function tryAutoScheduleNextStreamOnEnd(params: {
       const nextStatusMsg = created.alreadyScheduled
         ? created.message || `📅 Upcoming YouTube stream already ready ("${created.title}")`
         : `📅 Auto-scheduled next YouTube stream ("${created.title}")`;
-      await persistOverlaySettings({
-        ...settings,
+      await patchLatestOverlaySettings({
         youtubeLastAutoScheduledFromBroadcastId: prevLiveId,
         youtubeLastKnownLiveBroadcastId: '',
         youtubeLastSyncedBroadcastId: created.broadcastId,
@@ -979,9 +1081,8 @@ export async function tryAutoScheduleNextStreamOnEnd(params: {
         youtubeLastSyncStatus: nextStatusMsg,
         youtubeLastSyncedAt: Date.now(),
       });
-    } else if (created.error) {
-      await persistOverlaySettings({
-        ...settings,
+    } else if (created.error && !created.stillLive) {
+      await patchLatestOverlaySettings({
         youtubeLastSyncStatus: `⚠️ Auto-schedule failed: ${created.error}`,
         youtubeLastSyncedAt: Date.now(),
       });

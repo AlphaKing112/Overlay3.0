@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyAuth } from '@/lib/api-auth';
-import { loadLatestOverlaySettings, persistOverlaySettings } from '@/lib/server-settings-store';
+import { loadLatestOverlaySettings, patchLatestOverlaySettings } from '@/lib/server-settings-store';
 import {
   fetchAuthoritativeTwitchTitle,
   findActiveOrUpcomingYoutubeBroadcast,
@@ -27,9 +27,7 @@ export async function POST(request: NextRequest) {
 
     const settings = (await loadLatestOverlaySettings()) || { ...DEFAULT_OVERLAY_SETTINGS };
     const replacementRules = bodyReplacements ?? settings.youtubeTitleReplacements;
-    const persistBase = bodyReplacements
-      ? { ...settings, youtubeTitleReplacements: bodyReplacements }
-      : settings;
+    const replacementPatch = bodyReplacements ? { youtubeTitleReplacements: bodyReplacements } : {};
 
     if (!settings.youtubeTitleSyncEnabled && !isAdmin) {
       return NextResponse.json(
@@ -69,8 +67,8 @@ export async function POST(request: NextRequest) {
     const tokenResult = await getValidYoutubeAccessToken();
     if ('error' in tokenResult) {
       const nextStatus = `⚠️ ${tokenResult.error}`;
-      await persistOverlaySettings({
-        ...persistBase,
+      await patchLatestOverlaySettings({
+        ...replacementPatch,
         ...(tokenResult.invalidGrant ? { youtubeConnected: false } : {}),
         youtubeLastSyncStatus: nextStatus,
         youtubeLastSyncedAt: Date.now(),
@@ -87,8 +85,8 @@ export async function POST(request: NextRequest) {
 
     if (lookupError) {
       const nextStatus = `⚠️ YouTube lookup failed: ${lookupError}`;
-      await persistOverlaySettings({
-        ...persistBase,
+      await patchLatestOverlaySettings({
+        ...replacementPatch,
         youtubeLastSyncStatus: nextStatus,
         youtubeLastSyncedAt: Date.now(),
       });
@@ -97,8 +95,8 @@ export async function POST(request: NextRequest) {
 
     if (!broadcast) {
       const msg = 'No active or upcoming YouTube live stream found right now (start your stream in OBS or schedule one in Studio).';
-      await persistOverlaySettings({
-        ...persistBase,
+      await patchLatestOverlaySettings({
+        ...replacementPatch,
         youtubeLastSyncStatus: `⏳ ${msg}`,
         youtubeLastSyncedAt: Date.now(),
       });
@@ -134,8 +132,8 @@ export async function POST(request: NextRequest) {
 
     if (!updateRes.success) {
       const errText = updateRes.error || 'Failed to update YouTube broadcast title';
-      await persistOverlaySettings({
-        ...persistBase,
+      await patchLatestOverlaySettings({
+        ...replacementPatch,
         youtubeLastSyncStatus: `❌ ${errText}`,
         youtubeLastSyncedAt: Date.now(),
       });
@@ -149,8 +147,8 @@ export async function POST(request: NextRequest) {
       ? `✅ YouTube (${lifeStatus}) already matched: "${sanitizedTitle}"`
       : `✅ Synced (${lifeStatus}): "${sanitizedTitle}"`;
 
-    await persistOverlaySettings({
-      ...persistBase,
+    await patchLatestOverlaySettings({
+      ...replacementPatch,
       youtubeLastSyncedTitle: sanitizedTitle,
       youtubeLastSyncedBroadcastId: broadcast.id,
       ...(lifeStatus === 'live' || lifeStatus === 'liveStarting'

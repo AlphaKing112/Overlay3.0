@@ -258,9 +258,26 @@ export default function SettingsConfigPage() {
       const res = await authenticatedFetch(`/api/youtube/status${forceRefresh ? '?refresh=1' : ''}`);
       const data = await res.json().catch(() => null);
       if (data && typeof data === 'object') {
-        setYtLiveStatus(data as YoutubeLiveDetectorStatus);
-        if (data.invalidGrant) {
+        const parsed = data as YoutubeLiveDetectorStatus & {
+          invalidGrant?: boolean;
+          autoScheduledNext?: { broadcastId?: string; title?: string; message?: string };
+        };
+        setYtLiveStatus(parsed);
+        if (parsed.invalidGrant) {
           setSettings((prev) => ({ ...prev, youtubeConnected: false }));
+        }
+        if (parsed.autoScheduledNext?.broadcastId) {
+          const msg = parsed.autoScheduledNext.message || `📅 Auto-scheduled "${parsed.autoScheduledNext.title}"`;
+          setSettings((prev) => ({
+            ...prev,
+            youtubeLastSyncedBroadcastId: parsed.autoScheduledNext?.broadcastId || prev.youtubeLastSyncedBroadcastId,
+            youtubeLastSyncedTitle: parsed.autoScheduledNext?.title || prev.youtubeLastSyncedTitle,
+            youtubeLastSyncedAt: Date.now(),
+            youtubeLastSyncStatus: msg,
+          }));
+          setYtActionFeedback({ success: true, message: msg });
+          setToast({ type: 'saved', message: msg });
+          setTimeout(() => setToast(null), 4000);
         }
       }
     } catch {} finally {
@@ -2089,6 +2106,82 @@ export default function SettingsConfigPage() {
                   </div>
                 </div>
 
+                {/* Account & App Credentials Toolbar */}
+                <div className="yt-control-panel">
+                  <div className="yt-control-bar">
+                    <div className="yt-control-group">
+                      <span className="yt-control-title" style={{ marginRight: '4px' }}>🔐 Account &amp; App Keys</span>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-small"
+                        onClick={handleSaveYoutubeConfig}
+                        disabled={ytSavingConfig || !ytClientId.trim() || (!ytClientSecret.trim() && !ytHasClientSecret)}
+                      >
+                        {ytSavingConfig ? '⏳ Saving...' : '💾 Save Google App Keys'}
+                      </button>
+                      {!settings.youtubeConnected && (
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-small"
+                          disabled={!ytClientId.trim() || (!ytHasClientSecret && !ytClientSecret.trim()) || ytSavingConfig}
+                          onClick={async () => {
+                            if (!ytHasClientSecret || ytClientSecret.trim()) {
+                              setYtSavingConfig(true);
+                              try {
+                                const res = await authenticatedFetch('/api/youtube/config', {
+                                  method: 'POST',
+                                  body: JSON.stringify({
+                                    clientId: ytClientId.trim(),
+                                    clientSecret: ytClientSecret.trim(),
+                                  }),
+                                });
+                                const data = await res.json().catch(() => ({}));
+                                if (!res.ok || !data.success) {
+                                  setYtActionFeedback({ success: false, message: `❌ ${data.error || 'Failed to save Google keys'}` });
+                                  setYtSavingConfig(false);
+                                  return;
+                                }
+                                setYtHasClientSecret(true);
+                              } catch (err) {
+                                setYtActionFeedback({ success: false, message: `❌ ${err instanceof Error ? err.message : 'Save error'}` });
+                                setYtSavingConfig(false);
+                                return;
+                              }
+                            }
+                            window.location.href = '/api/youtube/auth?returnTo=/settings';
+                          }}
+                          style={{
+                            background: (ytClientId.trim() && (ytHasClientSecret || ytClientSecret.trim())) ? '#ff0033' : 'rgba(255,255,255,0.1)',
+                            opacity: (ytClientId.trim() && (ytHasClientSecret || ytClientSecret.trim())) ? 1 : 0.5,
+                          }}
+                          title="Connect your YouTube channel via Google OAuth"
+                        >
+                          📺 Connect YouTube Account
+                        </button>
+                      )}
+                    </div>
+
+                    {settings.youtubeConnected && (
+                      <div className="yt-control-group">
+                        <a
+                          href="/api/youtube/auth?returnTo=/settings"
+                          className="btn btn-secondary btn-small"
+                          style={{ background: 'rgba(34, 197, 94, 0.14)', borderColor: 'rgba(34, 197, 94, 0.38)', color: '#86efac' }}
+                        >
+                          🔄 Reconnect {settings.youtubeChannelTitle || 'YouTube'}
+                        </a>
+                        <button
+                          type="button"
+                          className="btn btn-danger btn-small"
+                          onClick={handleDisconnectYoutube}
+                        >
+                          Disconnect
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
                 {/* Twitch -> YouTube Word / Phrase Replacements */}
                 <div
                   style={{
@@ -2395,123 +2488,123 @@ export default function SettingsConfigPage() {
                   </div>
                 </div>
 
-              {/* Action Buttons */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-small"
-                  onClick={handleSaveYoutubeConfig}
-                  disabled={ytSavingConfig || !ytClientId.trim() || (!ytClientSecret.trim() && !ytHasClientSecret)}
-                >
-                  {ytSavingConfig ? '⏳ Saving...' : '💾 Save Google App Keys'}
-                </button>
+              {/* Organized Stream & Schedule Actions */}
+              {settings.youtubeConnected && (() => {
+                const isYtActiveLive = Boolean(ytLiveStatus?.isLive || ytLiveStatus?.isStartingOrTesting);
+                const isYtScheduledReady = Boolean(
+                  ytLiveStatus &&
+                  (ytLiveStatus.lifeCycleStatus === 'ready' || ytLiveStatus.lifeCycleStatus === 'created')
+                );
+                return (
+                  <div className="yt-control-panel">
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
+                      <span className="yt-control-title">🎛️ Stream &amp; Schedule Actions</span>
+                      {ytLiveStatus && (
+                        <span
+                          className={`yt-live-pill ${
+                            ytLiveStatus.isLive
+                              ? 'is-live'
+                              : ytLiveStatus.isStartingOrTesting
+                              ? 'is-testing'
+                              : isYtScheduledReady
+                              ? 'is-ready'
+                              : 'is-offline'
+                          }`}
+                        >
+                          <span
+                            className="yt-live-dot"
+                            style={{
+                              background: ytLiveStatus.isLive
+                                ? undefined
+                                : ytLiveStatus.isStartingOrTesting
+                                ? '#fbbf24'
+                                : isYtScheduledReady
+                                ? '#38bdf8'
+                                : '#64748b',
+                            }}
+                          />
+                          {ytLiveStatus.isLive
+                            ? `YT LIVE${typeof ytLiveStatus.concurrentViewers === 'number' ? ` • ${ytLiveStatus.concurrentViewers} watching` : ''}`
+                            : ytLiveStatus.isStartingOrTesting
+                            ? 'YT TESTING'
+                            : isYtScheduledReady
+                            ? 'YT SCHEDULED (READY)'
+                            : 'YT OFFLINE'}
+                        </span>
+                      )}
+                    </div>
 
-                {settings.youtubeConnected ? (
-                  <>
-                    <a
-                      href="/api/youtube/auth?returnTo=/settings"
-                      className="btn btn-secondary btn-small"
-                      style={{ background: 'rgba(34, 197, 94, 0.16)', borderColor: 'rgba(34, 197, 94, 0.4)', color: '#86efac' }}
-                    >
-                      🔄 Reconnect {settings.youtubeChannelTitle || 'YouTube'}
-                    </a>
-                    <button
-                      type="button"
-                      className="btn btn-primary btn-small"
-                      onClick={handleSyncYoutubeNow}
-                      disabled={ytSyncingNow}
-                      style={{ background: '#ff0033', borderColor: '#dc2626' }}
-                    >
-                      {ytSyncingNow ? '⏳ Syncing...' : '🔄 Sync Twitch Title Now'}
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-danger btn-small"
-                      onClick={handleEndYoutubeStream}
-                      disabled={ytEndingNow}
-                      title="Immediately finalize and end your active YouTube live broadcast"
-                    >
-                      {ytEndingNow ? '⏳ Ending...' : '🛑 End YouTube Stream'}
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-small"
-                      onClick={handleScheduleNextYoutubeStream}
-                      disabled={ytSchedulingNow}
-                      style={{ background: 'rgba(56, 189, 248, 0.14)', borderColor: 'rgba(56, 189, 248, 0.35)', color: '#7dd3fc' }}
-                      title="Create & bind a clean scheduled YouTube broadcast right now using your selected stream key"
-                    >
-                      {ytSchedulingNow ? '⏳ Scheduling...' : '📅 Schedule Next Stream'}
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-small"
-                      onClick={() => checkYoutubeLiveStatus(true)}
-                      disabled={ytCheckingStatus}
-                      title="Check whether your YouTube channel currently has an active live stream"
-                    >
-                      {ytCheckingStatus ? '⏳ Checking...' : '📡 Check YouTube Live'}
-                    </button>
-                    {ytLiveStatus?.watchUrl && (
-                      <a
-                        href={ytLiveStatus.watchUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="btn btn-secondary btn-small"
-                        style={{ background: 'rgba(56, 189, 248, 0.14)', borderColor: 'rgba(56, 189, 248, 0.35)', color: '#7dd3fc' }}
-                      >
-                        ↗ Open YT Stream
-                      </a>
-                    )}
-                    <button
-                      type="button"
-                      className="btn btn-danger btn-small"
-                      onClick={handleDisconnectYoutube}
-                    >
-                      Disconnect
-                    </button>
-                  </>
-                ) : (
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-small"
-                    disabled={!ytClientId.trim() || (!ytHasClientSecret && !ytClientSecret.trim()) || ytSavingConfig}
-                    onClick={async () => {
-                      if (!ytHasClientSecret || ytClientSecret.trim()) {
-                        setYtSavingConfig(true);
-                        try {
-                          const res = await authenticatedFetch('/api/youtube/config', {
-                            method: 'POST',
-                            body: JSON.stringify({
-                              clientId: ytClientId.trim(),
-                              clientSecret: ytClientSecret.trim(),
-                            }),
-                          });
-                          const data = await res.json().catch(() => ({}));
-                          if (!res.ok || !data.success) {
-                            setYtActionFeedback({ success: false, message: `❌ ${data.error || 'Failed to save Google keys'}` });
-                            setYtSavingConfig(false);
-                            return;
-                          }
-                          setYtHasClientSecret(true);
-                        } catch (err) {
-                          setYtActionFeedback({ success: false, message: `❌ ${err instanceof Error ? err.message : 'Save error'}` });
-                          setYtSavingConfig(false);
-                          return;
-                        }
-                      }
-                      window.location.href = '/api/youtube/auth?returnTo=/settings';
-                    }}
-                    style={{
-                      background: (ytClientId.trim() && (ytHasClientSecret || ytClientSecret.trim())) ? '#ff0033' : 'rgba(255,255,255,0.1)',
-                      opacity: (ytClientId.trim() && (ytHasClientSecret || ytClientSecret.trim())) ? 1 : 0.5,
-                    }}
-                    title="Connect your YouTube channel via Google OAuth"
-                  >
-                    📺 Connect YouTube Account
-                  </button>
-                )}
-              </div>
+                    <div className="yt-control-bar">
+                      <div className="yt-control-group">
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-small"
+                          onClick={handleSyncYoutubeNow}
+                          disabled={ytSyncingNow}
+                          style={{ background: '#ff0033', borderColor: '#dc2626' }}
+                        >
+                          {ytSyncingNow ? '⏳ Syncing...' : '🔄 Sync Twitch Title Now'}
+                        </button>
+
+                        {isYtScheduledReady ? (
+                          <span
+                            className="yt-schedule-ready-badge"
+                            title="An upcoming scheduled broadcast already exists on YouTube — no duplicate will be created"
+                          >
+                            📅 Schedule Already Exists
+                          </span>
+                        ) : !isYtActiveLive ? (
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-small"
+                            onClick={handleScheduleNextYoutubeStream}
+                            disabled={ytSchedulingNow}
+                            style={{ background: 'rgba(56, 189, 248, 0.14)', borderColor: 'rgba(56, 189, 248, 0.35)', color: '#7dd3fc' }}
+                            title="Create & bind a clean scheduled YouTube broadcast right now using your selected stream key"
+                          >
+                            {ytSchedulingNow ? '⏳ Scheduling...' : '📅 Schedule Next Stream'}
+                          </button>
+                        ) : null}
+
+                        {isYtActiveLive && (
+                          <button
+                            type="button"
+                            className="btn btn-danger btn-small"
+                            onClick={handleEndYoutubeStream}
+                            disabled={ytEndingNow}
+                            title="Immediately finalize and end your active YouTube live broadcast"
+                          >
+                            {ytEndingNow ? '⏳ Ending...' : '🛑 End YouTube Stream'}
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="yt-control-group">
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-small"
+                          onClick={() => checkYoutubeLiveStatus(true)}
+                          disabled={ytCheckingStatus}
+                          title="Check whether your YouTube channel currently has an active or scheduled live stream"
+                        >
+                          {ytCheckingStatus ? '⏳ Checking...' : '📡 Check YouTube Live'}
+                        </button>
+                        {ytLiveStatus?.watchUrl && (
+                          <a
+                            href={ytLiveStatus.watchUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="btn btn-secondary btn-small"
+                            style={{ background: 'rgba(56, 189, 248, 0.14)', borderColor: 'rgba(56, 189, 248, 0.35)', color: '#7dd3fc' }}
+                          >
+                            ↗ Open YT Stream
+                          </a>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
 
               {/* Status Banner */}
               {(settings.youtubeLastSyncStatus || settings.youtubeLastSyncedTitle || ytActionFeedback) && (

@@ -3881,6 +3881,70 @@ html:has(.overlay-preview-backdrop) {
   }
 }
 
+.yt-control-panel {
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 10px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.yt-control-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.yt-control-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.yt-control-title {
+  font-size: 0.76rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: rgba(226, 232, 240, 0.65);
+}
+
+.yt-schedule-ready-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 0.45rem 0.9rem;
+  border-radius: 8px;
+  font-size: 0.83rem;
+  font-weight: 700;
+  background: rgba(56, 189, 248, 0.12);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  color: #bae6fd;
+  white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+  .yt-control-bar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .yt-control-group {
+    width: 100%;
+  }
+  .yt-control-group > .btn,
+  .yt-control-group > a.btn,
+  .yt-schedule-ready-badge {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+}
+
 .yt-live-pill {
   display: inline-flex;
   align-items: center;

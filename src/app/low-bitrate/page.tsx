@@ -3766,7 +3766,7 @@ function LowBitrateContent() {
             )}
           </button>
 
-          {settings.youtubeConnected && (
+          {settings.youtubeConnected && (ytLiveStatus?.isLive || ytLiveStatus?.isStartingOrTesting) && (
             <button
               type="button"
               className="switcher-action-btn"
@@ -3775,9 +3775,7 @@ function LowBitrateContent() {
               title={
                 ytLiveStatus?.isLive
                   ? 'YouTube is LIVE — click to end your active YouTube broadcast immediately'
-                  : ytLiveStatus?.isStartingOrTesting
-                  ? 'YouTube broadcast is starting/testing — click to check or end'
-                  : 'YouTube is currently offline — click to re-check status'
+                  : 'YouTube broadcast is starting/testing — click to end'
               }
               style={{
                 display: 'inline-flex',
@@ -3786,20 +3784,14 @@ function LowBitrateContent() {
                 padding: '9px 14px',
                 background: ytLiveStatus?.isLive
                   ? 'rgba(220, 38, 38, 0.28)'
-                  : ytLiveStatus?.isStartingOrTesting
-                  ? 'rgba(245, 158, 11, 0.16)'
-                  : 'rgba(255, 255, 255, 0.05)',
+                  : 'rgba(245, 158, 11, 0.16)',
                 border: ytLiveStatus?.isLive
                   ? '1px solid #ef4444'
-                  : ytLiveStatus?.isStartingOrTesting
-                  ? '1px solid rgba(245, 158, 11, 0.45)'
-                  : '1px solid rgba(255, 255, 255, 0.14)',
+                  : '1px solid rgba(245, 158, 11, 0.45)',
                 borderRadius: '8px',
                 color: ytLiveStatus?.isLive
                   ? '#ffffff'
-                  : ytLiveStatus?.isStartingOrTesting
-                  ? '#fde68a'
-                  : '#94a3b8',
+                  : '#fde68a',
                 boxShadow: ytLiveStatus?.isLive ? '0 0 14px rgba(239, 68, 68, 0.4)' : 'none',
                 fontSize: '0.84rem',
                 fontWeight: 700,
@@ -3811,13 +3803,9 @@ function LowBitrateContent() {
               <span>
                 {ytEndingNow
                   ? '⏳ Ending YT...'
-                  : ytCheckingStatus
-                  ? '⏳ Checking YT...'
                   : ytLiveStatus?.isLive
                   ? '🛑 End YouTube (LIVE)'
-                  : ytLiveStatus?.isStartingOrTesting
-                  ? '🟡 YT Testing'
-                  : '○ YT Offline'}
+                  : '🟡 End YT (Testing)'}
               </span>
             </button>
           )}
@@ -4939,24 +4927,41 @@ function LowBitrateContent() {
                       >
                         {settings.youtubeAutoScheduleOnEnd ? '📅 Auto-Schedule On' : '📅 Auto-Schedule Off'}
                       </button>
-                      <button
-                        type="button"
-                        onClick={handleScheduleNextYoutubeStream}
-                        disabled={ytSchedulingNow}
-                        title="Create and bind a fresh scheduled YouTube stream now"
-                        style={{
-                          background: 'rgba(56, 189, 248, 0.14)',
-                          border: '1px solid rgba(56, 189, 248, 0.4)',
-                          color: '#bae6fd',
-                          padding: '6px 12px',
-                          borderRadius: '8px',
-                          cursor: ytSchedulingNow ? 'wait' : 'pointer',
-                          fontSize: '0.8rem',
-                          fontWeight: 600,
-                        }}
-                      >
-                        {ytSchedulingNow ? '⏳ Scheduling...' : '📅 Schedule Next'}
-                      </button>
+                      {ytLiveStatus?.lifeCycleStatus === 'ready' || ytLiveStatus?.lifeCycleStatus === 'created' ? (
+                        <span
+                          title="An upcoming YouTube schedule already exists — no duplicate will be created"
+                          style={{
+                            background: 'rgba(56, 189, 248, 0.12)',
+                            border: '1px solid rgba(56, 189, 248, 0.35)',
+                            color: '#bae6fd',
+                            padding: '6px 12px',
+                            borderRadius: '8px',
+                            fontSize: '0.8rem',
+                            fontWeight: 700,
+                          }}
+                        >
+                          📅 Scheduled
+                        </span>
+                      ) : !ytLiveStatus?.isLive && !ytLiveStatus?.isStartingOrTesting ? (
+                        <button
+                          type="button"
+                          onClick={handleScheduleNextYoutubeStream}
+                          disabled={ytSchedulingNow}
+                          title="Create and bind a fresh scheduled YouTube stream now"
+                          style={{
+                            background: 'rgba(56, 189, 248, 0.14)',
+                            border: '1px solid rgba(56, 189, 248, 0.4)',
+                            color: '#bae6fd',
+                            padding: '6px 12px',
+                            borderRadius: '8px',
+                            cursor: ytSchedulingNow ? 'wait' : 'pointer',
+                            fontSize: '0.8rem',
+                            fontWeight: 600,
+                          }}
+                        >
+                          {ytSchedulingNow ? '⏳ Scheduling...' : '📅 Schedule Next'}
+                        </button>
+                      ) : null}
                       <button
                         type="button"
                         onClick={handleSyncYoutubeNow}
@@ -4974,24 +4979,26 @@ function LowBitrateContent() {
                       >
                         {ytSyncingNow ? '⏳ Syncing...' : '🔄 Sync Title'}
                       </button>
-                      <button
-                        type="button"
-                        onClick={handleEndYoutubeStream}
-                        disabled={ytEndingNow}
-                        title="Finalize and end your active YouTube live stream immediately"
-                        style={{
-                          background: 'rgba(239, 68, 68, 0.22)',
-                          border: '1px solid rgba(239, 68, 68, 0.55)',
-                          color: '#fecaca',
-                          padding: '6px 12px',
-                          borderRadius: '8px',
-                          cursor: ytEndingNow ? 'wait' : 'pointer',
-                          fontSize: '0.8rem',
-                          fontWeight: 700,
-                        }}
-                      >
-                        {ytEndingNow ? '⏳ Ending...' : '🛑 End YouTube Stream'}
-                      </button>
+                      {(ytLiveStatus?.isLive || ytLiveStatus?.isStartingOrTesting) && (
+                        <button
+                          type="button"
+                          onClick={handleEndYoutubeStream}
+                          disabled={ytEndingNow}
+                          title="Finalize and end your active YouTube live stream immediately"
+                          style={{
+                            background: 'rgba(239, 68, 68, 0.22)',
+                            border: '1px solid rgba(239, 68, 68, 0.55)',
+                            color: '#fecaca',
+                            padding: '6px 12px',
+                            borderRadius: '8px',
+                            cursor: ytEndingNow ? 'wait' : 'pointer',
+                            fontSize: '0.8rem',
+                            fontWeight: 700,
+                          }}
+                        >
+                          {ytEndingNow ? '⏳ Ending...' : '🛑 End YouTube Stream'}
+                        </button>
+                      )}
                     </>
                   )}
                   <button

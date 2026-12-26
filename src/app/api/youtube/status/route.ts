@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyAuth } from '@/lib/api-auth';
-import { loadLatestOverlaySettings, persistOverlaySettings } from '@/lib/server-settings-store';
+import { loadLatestOverlaySettings, patchLatestOverlaySettings } from '@/lib/server-settings-store';
 import {
   fetchYoutubeLiveDetectorStatus,
   getValidYoutubeAccessToken,
@@ -33,8 +33,7 @@ export async function GET(request: NextRequest) {
     const tokenResult = await getValidYoutubeAccessToken();
     if ('error' in tokenResult) {
       if (tokenResult.invalidGrant) {
-        await persistOverlaySettings({
-          ...settings,
+        await patchLatestOverlaySettings({
           youtubeConnected: false,
           youtubeLastSyncStatus: `⚠️ ${tokenResult.error}`,
           youtubeLastSyncedAt: Date.now(),
@@ -64,8 +63,7 @@ export async function GET(request: NextRequest) {
 
     // Track last seen active live broadcast so natural YouTube Auto-Stop completion can auto-schedule the next one
     if (status.isLive && status.broadcastId && settings.youtubeLastKnownLiveBroadcastId !== status.broadcastId) {
-      await persistOverlaySettings({
-        ...settings,
+      await patchLatestOverlaySettings({
         youtubeLastKnownLiveBroadcastId: status.broadcastId,
       });
     } else if (
