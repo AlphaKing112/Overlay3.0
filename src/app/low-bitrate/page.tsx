@@ -315,12 +315,14 @@ function LowBitrateContent() {
   const [manualBotUsername, setManualBotUsername] = useState<string>('');
   const [manualBotToken, setManualBotToken] = useState<string>('');
   const [ytSyncingNow, setYtSyncingNow] = useState<boolean>(false);
+  const [ytEndingNow, setYtEndingNow] = useState<boolean>(false);
 
   const handleSyncYoutubeNow = async () => {
     setYtSyncingNow(true);
     try {
       const res = await fetch('/api/youtube/sync-title', {
         method: 'POST',
+        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           force: true,
@@ -343,6 +345,40 @@ function LowBitrateContent() {
       showToast(err instanceof Error ? err.message : 'Failed to sync title', 'error');
     } finally {
       setYtSyncingNow(false);
+    }
+  };
+
+  const handleEndYoutubeStream = async () => {
+    const confirmMsg = isStreaming
+      ? 'OBS is still streaming! Ending YouTube now will finalize your active YouTube broadcast (stop OBS / Multiple output too so YouTube Default stream key does not auto-start a new one).\n\nEnd your active YouTube live stream now?'
+      : 'End your active YouTube live stream immediately? Once ended on YouTube, this broadcast cannot be restarted.';
+    if (typeof window !== 'undefined' && !window.confirm(confirmMsg)) {
+      return;
+    }
+
+    setYtEndingNow(true);
+    try {
+      const res = await fetch('/api/youtube/end-stream', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success) {
+        saveSettingsUpdates({
+          youtubeLastSyncedBroadcastId: '',
+          youtubeLastSyncedAt: Date.now(),
+          youtubeLastSyncStatus: data.message || 'Ended YouTube stream',
+        });
+        showToast(data.message || 'Ended YouTube live stream!', 'success');
+      } else {
+        showToast(data.error || 'Could not end YouTube stream', 'error');
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to end YouTube stream', 'error');
+    } finally {
+      setYtEndingNow(false);
     }
   };
 
@@ -3548,6 +3584,33 @@ function LowBitrateContent() {
               </>
             )}
           </button>
+
+          {settings.youtubeConnected && (
+            <button
+              type="button"
+              className="switcher-action-btn"
+              onClick={handleEndYoutubeStream}
+              disabled={ytEndingNow}
+              title="End your active YouTube live broadcast immediately via YouTube API"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '7px',
+                padding: '9px 14px',
+                background: 'rgba(255, 0, 51, 0.16)',
+                border: '1px solid rgba(255, 0, 51, 0.5)',
+                borderRadius: '8px',
+                color: '#fca5a5',
+                fontSize: '0.84rem',
+                fontWeight: 700,
+                cursor: ytEndingNow ? 'wait' : 'pointer',
+                transition: 'all 0.15s ease',
+                opacity: ytEndingNow ? 0.7 : 1,
+              }}
+            >
+              <span>{ytEndingNow ? '⏳ Ending YT...' : '🛑 End YouTube'}</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -4548,6 +4611,24 @@ function LowBitrateContent() {
                         }}
                       >
                         {ytSyncingNow ? '⏳ Syncing...' : '🔄 Sync Title'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleEndYoutubeStream}
+                        disabled={ytEndingNow}
+                        title="Finalize and end your active YouTube live stream immediately"
+                        style={{
+                          background: 'rgba(239, 68, 68, 0.22)',
+                          border: '1px solid rgba(239, 68, 68, 0.55)',
+                          color: '#fecaca',
+                          padding: '6px 12px',
+                          borderRadius: '8px',
+                          cursor: ytEndingNow ? 'wait' : 'pointer',
+                          fontSize: '0.8rem',
+                          fontWeight: 700,
+                        }}
+                      >
+                        {ytEndingNow ? '⏳ Ending...' : '🛑 End YouTube Stream'}
                       </button>
                     </>
                   )}

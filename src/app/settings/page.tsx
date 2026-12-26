@@ -30,6 +30,7 @@ export default function SettingsConfigPage() {
   const [ytRedirectUri, setYtRedirectUri] = useState('');
   const [ytSavingConfig, setYtSavingConfig] = useState(false);
   const [ytSyncingNow, setYtSyncingNow] = useState(false);
+  const [ytEndingNow, setYtEndingNow] = useState(false);
   const [ytActionFeedback, setYtActionFeedback] = useState<{ success?: boolean; message?: string } | null>(null);
   const [ytPreviewInput, setYtPreviewInput] = useState('');
   const [ytFetchingLiveTitle, setYtFetchingLiveTitle] = useState(false);
@@ -361,6 +362,50 @@ export default function SettingsConfigPage() {
       });
     } finally {
       setYtSyncingNow(false);
+    }
+  };
+
+  const handleEndYoutubeStream = async () => {
+    if (
+      typeof window !== 'undefined' &&
+      !window.confirm('End your active YouTube live stream immediately? Once ended on YouTube, this broadcast cannot be restarted.')
+    ) {
+      return;
+    }
+    setYtEndingNow(true);
+    setYtActionFeedback(null);
+    try {
+      const res = await authenticatedFetch('/api/youtube/end-stream', {
+        method: 'POST',
+        body: JSON.stringify({}),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success) {
+        setSettings((prev) => ({
+          ...prev,
+          youtubeLastSyncedBroadcastId: '',
+          youtubeLastSyncedAt: Date.now(),
+          youtubeLastSyncStatus: data.message || 'Ended YouTube stream',
+        }));
+        setYtActionFeedback({ success: true, message: data.message || '🛑 Ended YouTube stream!' });
+        setToast({ type: 'saved', message: data.message || 'Ended YouTube live stream!' });
+        setTimeout(() => setToast(null), 4000);
+      } else {
+        const msg = data.error || 'Failed to end YouTube stream';
+        setSettings((prev) => ({
+          ...prev,
+          youtubeLastSyncStatus: msg,
+          youtubeLastSyncedAt: Date.now(),
+        }));
+        setYtActionFeedback({ success: false, message: msg });
+      }
+    } catch (err) {
+      setYtActionFeedback({
+        success: false,
+        message: `❌ ${err instanceof Error ? err.message : 'End stream failed'}`,
+      });
+    } finally {
+      setYtEndingNow(false);
     }
   };
 
@@ -2166,6 +2211,15 @@ export default function SettingsConfigPage() {
                       style={{ background: '#ff0033', borderColor: '#dc2626' }}
                     >
                       {ytSyncingNow ? '⏳ Syncing...' : '🔄 Sync Twitch Title Now'}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-danger btn-small"
+                      onClick={handleEndYoutubeStream}
+                      disabled={ytEndingNow}
+                      title="Immediately finalize and end your active YouTube live broadcast"
+                    >
+                      {ytEndingNow ? '⏳ Ending...' : '🛑 End YouTube Stream'}
                     </button>
                     <button
                       type="button"

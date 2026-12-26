@@ -365,6 +365,68 @@ export async function updateYoutubeBroadcastTitle(
   return { success: false, error: 'Failed to update YouTube broadcast snippet.' };
 }
 
+export async function endYoutubeBroadcast(
+  accessToken: string
+): Promise<{
+  success: boolean;
+  broadcastId?: string;
+  title?: string;
+  lifeCycleStatus?: string;
+  noBroadcast?: boolean;
+  error?: string;
+}> {
+  const { broadcast, error: lookupError } = await findActiveOrUpcomingYoutubeBroadcast(accessToken);
+  if (lookupError) {
+    return { success: false, error: lookupError };
+  }
+  if (!broadcast) {
+    return {
+      success: false,
+      noBroadcast: true,
+      error: 'No active YouTube live stream found right now (it may have already auto-ended).',
+    };
+  }
+
+  const lifeStatus = broadcast.status?.lifeCycleStatus || '';
+  if (lifeStatus === 'ready' || lifeStatus === 'created') {
+    return {
+      success: false,
+      broadcastId: broadcast.id,
+      lifeCycleStatus: lifeStatus,
+      error: `YouTube stream hasn't gone live yet (status: ${lifeStatus}).`,
+    };
+  }
+
+  const res = await fetch(
+    `https://www.googleapis.com/youtube/v3/liveBroadcasts/transition?broadcastStatus=complete&id=${encodeURIComponent(broadcast.id)}&part=id,snippet,status`,
+    {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${accessToken}` },
+      cache: 'no-store',
+    }
+  );
+
+  const data = await res.json().catch(() => ({} as Record<string, unknown>));
+  if (!res.ok) {
+    const apiErr = (data as { error?: { message?: string } })?.error?.message || `HTTP ${res.status}`;
+    return {
+      success: false,
+      broadcastId: broadcast.id,
+      lifeCycleStatus: lifeStatus,
+      error: apiErr,
+    };
+  }
+
+  const snippetTitle = (data as { snippet?: { title?: string } })?.snippet?.title;
+  const nextStatus = (data as { status?: { lifeCycleStatus?: string } })?.status?.lifeCycleStatus;
+  return {
+    success: true,
+    broadcastId: broadcast.id,
+    title: String(snippetTitle || broadcast.snippet?.title || 'YouTube Live'),
+    lifeCycleStatus: String(nextStatus || 'complete'),
+  };
+}
+
 export async function fetchAuthoritativeTwitchTitle(
   settings: OverlaySettings
 ): Promise<{ title: string | null; error?: string }> {
