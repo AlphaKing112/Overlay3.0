@@ -1,7 +1,113 @@
-import type { YoutubeTitleReplacementRule } from '@/types/settings';
+import type { YoutubeTitleCaseMode, YoutubeTitleReplacementRule } from '@/types/settings';
 
 function escapeRegExp(str: string): string {
   return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+const UPPERCASE_ACRONYMS = new Set([
+  'NYC', 'LA', 'SF', 'DC', 'USA', 'US', 'UK', 'EU', 'IRL', 'OBS', 'FPS',
+  'GTA', 'NBA', 'NFL', 'MLB', 'NHL', 'UFC', 'WWE', 'F1', 'FIFA', 'CS2',
+  'VIP', 'DJ', 'TV', 'VR', 'PC', 'AI', 'PS5', 'DIY', 'FAQ', 'POV', 'ASMR',
+  'BMW', 'SUV', 'ATM', 'DMV', 'BBQ', 'CEO', '7TV', 'BTTV', 'FFZ', 'VOD',
+  'SRT', 'RTMP', 'GPS', 'MPH', 'KMH', 'AM', 'PM', 'EST', 'PST', 'CST',
+  'MST', 'UTC', 'HD', '4K', 'RTX', 'CPU', 'GPU', 'ID', 'DM', 'GG', 'OG',
+  'AFK', 'BRB', 'TTS', 'RPG', 'MMO', 'XP', 'HP',
+]);
+
+const MINOR_TITLE_WORDS = new Set([
+  'a', 'an', 'and', 'as', 'at', 'but', 'by', 'for', 'from', 'in', 'into',
+  'nor', 'of', 'on', 'or', 'over', 'per', 'the', 'to', 'vs', 'with',
+]);
+
+function capitalizeFirstLetter(word: string): string {
+  const lower = word.toLowerCase();
+  const idx = lower.search(/\p{L}/u);
+  if (idx === -1) return lower;
+  return lower.slice(0, idx) + lower[idx].toUpperCase() + lower.slice(idx + 1);
+}
+
+/**
+ * Convert a Twitch stream title (often ALL CAPS) into clean Title Case or Sentence case,
+ * while preserving common acronyms (NYC, 7TV, BTTV, IRL...), @mentions, !commands, URLs,
+ * hyphenated words (PAC-MAN -> Pac-Man), and contractions (DON'T -> Don't).
+ */
+export function applyYoutubeTitleCase(
+  rawTitle: string,
+  mode: YoutubeTitleCaseMode = 'title_case'
+): string {
+  const text = String(rawTitle || '');
+  if (!text.trim() || mode === 'as_is') return text;
+
+  const tokens = text.split(/(\s+)/);
+
+  // Find last token index containing at least one letter so last word is capitalized in Title Case
+  let lastWordTokenIdx = -1;
+  for (let i = tokens.length - 1; i >= 0; i--) {
+    if (/\p{L}/u.test(tokens[i]) && !/^[@!#]/.test(tokens[i]) && !/^https?:\/\//i.test(tokens[i])) {
+      lastWordTokenIdx = i;
+      break;
+    }
+  }
+
+  let afterSectionBreak = true;
+
+  return tokens
+    .map((token, idx) => {
+      if (!token || /^\s+$/.test(token)) return token;
+      if (/^[@!#]/.test(token) || /^https?:\/\//i.test(token)) {
+        afterSectionBreak = false;
+        return token;
+      }
+
+      const match = token.match(/^([^\p{L}\p{N}]*)(.*?)([^\p{L}\p{N}]*)$/u);
+      if (!match) return token;
+      const [, leading, core, trailing] = match;
+
+      if (!core || !/\p{L}/u.test(core)) {
+        // Pure punctuation / separators / emojis start a fresh phrase for the next word
+        if (/[-–—|:/!?.\u2026]/.test(token) || /\p{Extended_Pictographic}/u.test(token)) {
+          afterSectionBreak = true;
+        }
+        return token;
+      }
+
+      const startsNewSegment = afterSectionBreak || /[-–—|:/!?.\(\[]$/.test(leading);
+      const isLastWord = idx === lastWordTokenIdx;
+
+      const parts = core.split('-');
+      const formattedCore = parts
+        .map((part, partIdx) => {
+          if (!part) return part;
+          const upper = part.toUpperCase();
+          if (UPPERCASE_ACRONYMS.has(upper)) {
+            return upper;
+          }
+
+          const lower = part.toLowerCase();
+          if (mode === 'sentence_case') {
+            if (lower === 'i' || /^i['’](m|ve|ll|d)$/.test(lower)) {
+              return capitalizeFirstLetter(part);
+            }
+            if (startsNewSegment && partIdx === 0) {
+              return capitalizeFirstLetter(part);
+            }
+            return lower;
+          }
+
+          // Title Case
+          if (partIdx === 0 && !startsNewSegment && !isLastWord && MINOR_TITLE_WORDS.has(lower)) {
+            return lower;
+          }
+          return capitalizeFirstLetter(part);
+        })
+        .join('-');
+
+      afterSectionBreak =
+        /[.!?:|/\-–—]$/.test(trailing) || /\p{Extended_Pictographic}/u.test(trailing);
+
+      return `${leading}${formattedCore}${trailing}`;
+    })
+    .join('');
 }
 
 /**
@@ -31,15 +137,19 @@ export function sanitizeYoutubeDescription(rawDescription: string): string {
 }
 
 /**
- * Apply configured Twitch -> YouTube word/phrase replacement rules (case-insensitive)
- * and return a sanitized YouTube-ready title.
+ * Apply configured title casing (e.g., Title Case) and Twitch -> YouTube word/phrase
+ * replacement rules (preserving explicit replacement casing like "LIVE") and sanitize to 100 chars.
  */
 export function formatYoutubeTitleFromTwitch(
   rawTwitchTitle: string,
-  rules?: YoutubeTitleReplacementRule[]
+  rules?: YoutubeTitleReplacementRule[],
+  caseMode: YoutubeTitleCaseMode = 'title_case'
 ): string {
   let current = String(rawTwitchTitle || '');
   if (!current.trim()) return '';
+
+  // Apply title casing BEFORE replacements so explicit casing in user replacement rules (e.g. IRL -> LIVE) is preserved
+  current = applyYoutubeTitleCase(current, caseMode);
 
   if (Array.isArray(rules) && rules.length > 0) {
     for (const rule of rules) {

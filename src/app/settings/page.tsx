@@ -394,6 +394,7 @@ export default function SettingsConfigPage() {
         body: JSON.stringify({
           force: true,
           replacements: settings.youtubeTitleReplacements || [],
+          titleCaseMode: settings.youtubeTitleCaseMode || 'title_case',
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -480,6 +481,7 @@ export default function SettingsConfigPage() {
         method: 'POST',
         body: JSON.stringify({
           replacements: settings.youtubeTitleReplacements || [],
+          titleCaseMode: settings.youtubeTitleCaseMode || 'title_case',
           privacyStatus: settings.youtubeSchedulePrivacy || 'public',
           latencyPreference: settings.youtubeScheduleLatency || 'low',
           streamId: settings.youtubeScheduleStreamId || undefined,
@@ -1756,6 +1758,44 @@ export default function SettingsConfigPage() {
                     </div>
                   )}
 
+                  {/* Title Casing Mode */}
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      flexWrap: 'wrap',
+                      gap: '10px',
+                      padding: '10px 12px',
+                      borderRadius: '8px',
+                      background: 'rgba(0, 0, 0, 0.22)',
+                      border: '1px solid rgba(255, 255, 255, 0.08)',
+                    }}
+                  >
+                    <div style={{ flex: '1 1 220px' }}>
+                      <div style={{ fontWeight: 700, fontSize: '0.84em', color: '#f8fafc' }}>
+                        🔤 YouTube Title Casing
+                      </div>
+                      <div style={{ fontSize: '0.74em', opacity: 0.7, marginTop: '2px' }}>
+                        Convert ALL CAPS Twitch titles to clean Title Case on YouTube (keeps acronyms like NYC, 7TV, @mentions, !commands &amp; your custom replacement casing).
+                      </div>
+                    </div>
+                    <select
+                      className="text-input"
+                      value={settings.youtubeTitleCaseMode || 'title_case'}
+                      onChange={(e) =>
+                        handleSettingsChange({
+                          youtubeTitleCaseMode: e.target.value as 'title_case' | 'sentence_case' | 'as_is',
+                        })
+                      }
+                      style={{ flex: '0 1 220px', minWidth: '185px', margin: 0 }}
+                    >
+                      <option value="title_case">✨ Title Case (Recommended)</option>
+                      <option value="sentence_case">📝 Sentence case</option>
+                      <option value="as_is">🔒 Keep Twitch Casing (As-Is)</option>
+                    </select>
+                  </div>
+
                   {/* Live Title Preview */}
                   {(() => {
                     const sampleInput =
@@ -1764,10 +1804,10 @@ export default function SettingsConfigPage() {
                       'NYC IRL - Live on Twitch !clip @Lazesk';
                     const transformed = formatYoutubeTitleFromTwitch(
                       sampleInput,
-                      settings.youtubeTitleReplacements
+                      settings.youtubeTitleReplacements,
+                      settings.youtubeTitleCaseMode || 'title_case'
                     );
-                    const hasRules = (settings.youtubeTitleReplacements || []).some((r) => r.find.trim().length > 0);
-                    const changed = hasRules && transformed !== sanitizeYoutubeTitle(sampleInput);
+                    const changed = transformed !== sanitizeYoutubeTitle(sampleInput);
 
                     return (
                       <div

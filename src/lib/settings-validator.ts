@@ -719,6 +719,12 @@ export function validateAndSanitizeSettings(input: unknown): OverlaySettings {
     youtubeLastSyncedAt: typeof cleanSettings.youtubeLastSyncedAt === 'number' ? Math.max(0, cleanSettings.youtubeLastSyncedAt) : DEFAULT_OVERLAY_SETTINGS.youtubeLastSyncedAt,
     youtubeLastSyncStatus: typeof cleanSettings.youtubeLastSyncStatus === 'string' ? cleanSettings.youtubeLastSyncStatus.slice(0, 300) : DEFAULT_OVERLAY_SETTINGS.youtubeLastSyncStatus,
     youtubeTitleReplacements: Array.isArray(cleanSettings.youtubeTitleReplacements) ? cleanSettings.youtubeTitleReplacements : DEFAULT_OVERLAY_SETTINGS.youtubeTitleReplacements,
+    youtubeTitleCaseMode:
+      cleanSettings.youtubeTitleCaseMode === 'title_case' ||
+      cleanSettings.youtubeTitleCaseMode === 'sentence_case' ||
+      cleanSettings.youtubeTitleCaseMode === 'as_is'
+        ? cleanSettings.youtubeTitleCaseMode
+        : DEFAULT_OVERLAY_SETTINGS.youtubeTitleCaseMode,
     youtubeAutoScheduleOnEnd: typeof cleanSettings.youtubeAutoScheduleOnEnd === 'boolean' ? cleanSettings.youtubeAutoScheduleOnEnd : DEFAULT_OVERLAY_SETTINGS.youtubeAutoScheduleOnEnd,
     youtubeSchedulePrivacy:
       cleanSettings.youtubeSchedulePrivacy === 'public' ||

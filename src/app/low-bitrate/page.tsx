@@ -445,6 +445,7 @@ function LowBitrateContent() {
         body: JSON.stringify({
           force: true,
           replacements: settings.youtubeTitleReplacements || [],
+          titleCaseMode: settings.youtubeTitleCaseMode || 'title_case',
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -527,6 +528,7 @@ function LowBitrateContent() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           replacements: settings.youtubeTitleReplacements || [],
+          titleCaseMode: settings.youtubeTitleCaseMode || 'title_case',
           privacyStatus: settings.youtubeSchedulePrivacy || 'public',
           latencyPreference: settings.youtubeScheduleLatency || 'low',
           streamId: settings.youtubeScheduleStreamId || undefined,

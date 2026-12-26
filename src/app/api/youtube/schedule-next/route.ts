@@ -46,6 +46,13 @@ export async function POST(request: NextRequest) {
       ? normalizeYoutubeTitleReplacements(body.replacements)
       : settings.youtubeTitleReplacements;
 
+    const titleCaseMode =
+      body?.titleCaseMode === 'title_case' ||
+      body?.titleCaseMode === 'sentence_case' ||
+      body?.titleCaseMode === 'as_is'
+        ? body.titleCaseMode
+        : settings.youtubeTitleCaseMode || 'title_case';
+
     const privacy =
       body?.privacyStatus === 'public' ||
       body?.privacyStatus === 'unlisted' ||
@@ -73,6 +80,7 @@ export async function POST(request: NextRequest) {
     const effectiveSettings = {
       ...settings,
       youtubeTitleReplacements: effectiveReplacements,
+      youtubeTitleCaseMode: titleCaseMode,
       youtubeSchedulePrivacy: privacy,
       youtubeScheduleLatency: latency,
       youtubeScheduleStreamId: preferredStreamId || '',
@@ -95,6 +103,7 @@ export async function POST(request: NextRequest) {
     if (!created.success) {
       await patchLatestOverlaySettings({
         youtubeTitleReplacements: effectiveReplacements,
+        youtubeTitleCaseMode: titleCaseMode,
         youtubeSchedulePrivacy: privacy,
         youtubeScheduleLatency: latency,
         youtubeScheduleStreamId: preferredStreamId || '',
@@ -113,6 +122,7 @@ export async function POST(request: NextRequest) {
 
     await patchLatestOverlaySettings({
       youtubeTitleReplacements: effectiveReplacements,
+      youtubeTitleCaseMode: titleCaseMode,
       youtubeSchedulePrivacy: privacy,
       youtubeScheduleLatency: latency,
       youtubeScheduleStreamId: preferredStreamId || '',

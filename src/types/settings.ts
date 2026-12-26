@@ -9,6 +9,7 @@ export type CountdownDesign = 'glass' | 'neon-cyber' | 'broadcast-pill' | 'arcad
 export type CountdownColor = 'cyan' | 'neon-green' | 'cyber-pink' | 'sunset-gold' | 'crimson' | 'violet';
 export type CountdownPosition = 'top-center' | 'top-left' | 'top-right' | 'bottom-center' | 'bottom-left' | 'bottom-right';
 export type CountdownDonoRateMode = 'per_dollar' | 'per_donation';
+export type YoutubeTitleCaseMode = 'title_case' | 'sentence_case' | 'as_is';
 
 export interface CountdownAddEvent {
   id: string;
@@ -381,6 +382,7 @@ export interface OverlaySettings {
   youtubeLastSyncedAt?: number;
   youtubeLastSyncStatus?: string;
   youtubeTitleReplacements?: YoutubeTitleReplacementRule[];
+  youtubeTitleCaseMode?: YoutubeTitleCaseMode;
   youtubeAutoScheduleOnEnd?: boolean;
   youtubeSchedulePrivacy?: 'public' | 'unlisted' | 'private';
   youtubeScheduleLatency?: 'normal' | 'low' | 'ultraLow';
@@ -737,6 +739,7 @@ export const DEFAULT_OVERLAY_SETTINGS: OverlaySettings = {
   youtubeLastSyncedAt: 0,
   youtubeLastSyncStatus: '',
   youtubeTitleReplacements: [],
+  youtubeTitleCaseMode: 'title_case',
   youtubeAutoScheduleOnEnd: false,
   youtubeSchedulePrivacy: 'public',
   youtubeScheduleLatency: 'low',
@@ -1046,6 +1049,7 @@ export const SETTINGS_CONFIG: Record<Exclude<keyof OverlaySettings, 'todos' | 'u
   youtubeLastSyncedBroadcastId: 'string',
   youtubeLastSyncedAt: 'number',
   youtubeLastSyncStatus: 'string',
+  youtubeTitleCaseMode: 'string',
   youtubeAutoScheduleOnEnd: 'boolean',
   youtubeSchedulePrivacy: 'string',
   youtubeScheduleLatency: 'string',

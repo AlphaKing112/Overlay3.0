@@ -24,10 +24,21 @@ export async function POST(request: NextRequest) {
       isAdmin && Array.isArray(body?.replacements)
         ? normalizeYoutubeTitleReplacements(body.replacements)
         : null;
+    const bodyCaseMode =
+      isAdmin &&
+      (body?.titleCaseMode === 'title_case' ||
+        body?.titleCaseMode === 'sentence_case' ||
+        body?.titleCaseMode === 'as_is')
+        ? body.titleCaseMode
+        : null;
 
     const settings = (await loadLatestOverlaySettings()) || { ...DEFAULT_OVERLAY_SETTINGS };
     const replacementRules = bodyReplacements ?? settings.youtubeTitleReplacements;
-    const replacementPatch = bodyReplacements ? { youtubeTitleReplacements: bodyReplacements } : {};
+    const titleCaseMode = bodyCaseMode ?? settings.youtubeTitleCaseMode ?? 'title_case';
+    const replacementPatch = {
+      ...(bodyReplacements ? { youtubeTitleReplacements: bodyReplacements } : {}),
+      ...(bodyCaseMode ? { youtubeTitleCaseMode: bodyCaseMode } : {}),
+    };
 
     if (!settings.youtubeTitleSyncEnabled && !isAdmin) {
       return NextResponse.json(
@@ -56,7 +67,7 @@ export async function POST(request: NextRequest) {
       rawTitle = twitchRes.title;
     }
 
-    const sanitizedTitle = formatYoutubeTitleFromTwitch(rawTitle, replacementRules);
+    const sanitizedTitle = formatYoutubeTitleFromTwitch(rawTitle, replacementRules, titleCaseMode);
     if (!sanitizedTitle) {
       return NextResponse.json(
         { success: false, error: 'YouTube title was empty after applying formatting / word replacements.' },

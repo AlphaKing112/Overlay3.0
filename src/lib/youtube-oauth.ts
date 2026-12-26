@@ -714,7 +714,11 @@ export async function resolveFormattedYoutubeScheduleTitle(
 ): Promise<string> {
   const twitchRes = await fetchAuthoritativeTwitchTitle(settings);
   if (twitchRes.title) {
-    const formatted = formatYoutubeTitleFromTwitch(twitchRes.title, settings.youtubeTitleReplacements);
+    const formatted = formatYoutubeTitleFromTwitch(
+      twitchRes.title,
+      settings.youtubeTitleReplacements,
+      settings.youtubeTitleCaseMode ?? 'title_case'
+    );
     if (formatted) return formatted;
   }
   const lastTitle = sanitizeYoutubeTitle(settings.youtubeLastSyncedTitle || '');
