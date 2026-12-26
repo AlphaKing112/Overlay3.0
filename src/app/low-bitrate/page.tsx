@@ -321,8 +321,10 @@ function LowBitrateContent() {
   const [manualBotToken, setManualBotToken] = useState<string>('');
   const [ytSyncingNow, setYtSyncingNow] = useState<boolean>(false);
   const [ytEndingNow, setYtEndingNow] = useState<boolean>(false);
+  const [ytSchedulingNow, setYtSchedulingNow] = useState<boolean>(false);
   const [ytLiveStatus, setYtLiveStatus] = useState<YoutubeLiveDetectorStatus | null>(null);
   const [ytCheckingStatus, setYtCheckingStatus] = useState<boolean>(false);
+  const showToastRef = useRef<((rawMessage: string, type?: 'success' | 'error' | 'info', durationMs?: number) => void) | null>(null);
 
   const checkYoutubeLiveStatus = useCallback(async (forceRefresh = false): Promise<YoutubeLiveDetectorStatus | null> => {
     setYtCheckingStatus(true);
@@ -333,10 +335,23 @@ function LowBitrateContent() {
       });
       const data = await res.json().catch(() => null);
       if (data && typeof data === 'object') {
-        const parsed = data as YoutubeLiveDetectorStatus & { invalidGrant?: boolean };
+        const parsed = data as YoutubeLiveDetectorStatus & {
+          invalidGrant?: boolean;
+          autoScheduledNext?: { broadcastId?: string; title?: string; message?: string };
+        };
         setYtLiveStatus(parsed);
         if (parsed.invalidGrant) {
           setSettings(prev => ({ ...prev, youtubeConnected: false }));
+        }
+        if (parsed.autoScheduledNext?.broadcastId) {
+          setSettings(prev => ({
+            ...prev,
+            youtubeLastSyncedBroadcastId: parsed.autoScheduledNext?.broadcastId || prev.youtubeLastSyncedBroadcastId,
+            youtubeLastSyncedTitle: parsed.autoScheduledNext?.title || prev.youtubeLastSyncedTitle,
+            youtubeLastSyncedAt: Date.now(),
+            youtubeLastSyncStatus: parsed.autoScheduledNext?.message || `📅 Auto-scheduled "${parsed.autoScheduledNext?.title}"`,
+          }));
+          showToastRef.current?.(parsed.autoScheduledNext.message || `📅 Auto-scheduled next YouTube stream!`, 'success');
         }
         return parsed;
       }
@@ -463,7 +478,8 @@ function LowBitrateContent() {
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.success) {
         saveSettingsUpdates({
-          youtubeLastSyncedBroadcastId: '',
+          youtubeLastSyncedBroadcastId: data.scheduledNext?.broadcastId || '',
+          youtubeLastSyncedTitle: data.scheduledNext?.title || settings.youtubeLastSyncedTitle,
           youtubeLastSyncedAt: Date.now(),
           youtubeLastSyncStatus: data.message || 'Ended YouTube stream',
         });
@@ -477,6 +493,40 @@ function LowBitrateContent() {
       showToast(err instanceof Error ? err.message : 'Failed to end YouTube stream', 'error');
     } finally {
       setYtEndingNow(false);
+    }
+  };
+
+  const handleScheduleNextYoutubeStream = async () => {
+    setYtSchedulingNow(true);
+    try {
+      const res = await fetch('/api/youtube/schedule-next', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          replacements: settings.youtubeTitleReplacements || [],
+          privacyStatus: settings.youtubeSchedulePrivacy || 'public',
+          latencyPreference: settings.youtubeScheduleLatency || 'low',
+          streamId: settings.youtubeScheduleStreamId || undefined,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success) {
+        saveSettingsUpdates({
+          youtubeLastSyncedBroadcastId: data.broadcastId || settings.youtubeLastSyncedBroadcastId,
+          youtubeLastSyncedTitle: data.title || settings.youtubeLastSyncedTitle,
+          youtubeLastSyncedAt: Date.now(),
+          youtubeLastSyncStatus: data.message || `Scheduled "${data.title}"`,
+        });
+        showToast(data.message || 'Scheduled next YouTube stream!', 'success');
+        checkYoutubeLiveStatus(true);
+      } else {
+        showToast(data.error || 'Could not schedule YouTube stream', 'error');
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to schedule YouTube stream', 'error');
+    } finally {
+      setYtSchedulingNow(false);
     }
   };
 
@@ -1143,6 +1193,7 @@ function LowBitrateContent() {
       removeToast(id);
     }, durationMs);
   }, [removeToast]);
+  showToastRef.current = showToast;
 
   // 1. Fetch initial settings
   const fetchSettings = useCallback(async () => {
@@ -4870,6 +4921,41 @@ function LowBitrateContent() {
                         }}
                       >
                         {settings.youtubeTitleSyncEnabled ? '🔔 Auto-Sync On' : '🔕 Auto-Sync Off'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => saveSettingsUpdates({ youtubeAutoScheduleOnEnd: !(settings.youtubeAutoScheduleOnEnd ?? false) })}
+                        title="Automatically create a new scheduled YouTube broadcast every time your current stream ends"
+                        style={{
+                          background: settings.youtubeAutoScheduleOnEnd ? 'rgba(56, 189, 248, 0.16)' : 'rgba(255,255,255,0.05)',
+                          border: `1px solid ${settings.youtubeAutoScheduleOnEnd ? 'rgba(56, 189, 248, 0.45)' : 'rgba(255,255,255,0.14)'}`,
+                          color: settings.youtubeAutoScheduleOnEnd ? '#7dd3fc' : 'rgba(255,255,255,0.6)',
+                          padding: '6px 12px',
+                          borderRadius: '8px',
+                          cursor: 'pointer',
+                          fontSize: '0.8rem',
+                          fontWeight: 600,
+                        }}
+                      >
+                        {settings.youtubeAutoScheduleOnEnd ? '📅 Auto-Schedule On' : '📅 Auto-Schedule Off'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleScheduleNextYoutubeStream}
+                        disabled={ytSchedulingNow}
+                        title="Create and bind a fresh scheduled YouTube stream now"
+                        style={{
+                          background: 'rgba(56, 189, 248, 0.14)',
+                          border: '1px solid rgba(56, 189, 248, 0.4)',
+                          color: '#bae6fd',
+                          padding: '6px 12px',
+                          borderRadius: '8px',
+                          cursor: ytSchedulingNow ? 'wait' : 'pointer',
+                          fontSize: '0.8rem',
+                          fontWeight: 600,
+                        }}
+                      >
+                        {ytSchedulingNow ? '⏳ Scheduling...' : '📅 Schedule Next'}
                       </button>
                       <button
                         type="button"

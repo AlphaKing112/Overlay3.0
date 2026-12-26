@@ -1,0 +1,129 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { verifyAuth } from '@/lib/api-auth';
+import { loadLatestOverlaySettings, persistOverlaySettings } from '@/lib/server-settings-store';
+import {
+  createAndBindScheduledYoutubeStream,
+  getValidYoutubeAccessToken,
+  resolveFormattedYoutubeScheduleTitle,
+} from '@/lib/youtube-oauth';
+import { normalizeYoutubeTitleReplacements } from '@/lib/youtube-title-transform';
+import { DEFAULT_OVERLAY_SETTINGS } from '@/types/settings';
+
+export const dynamic = 'force-dynamic';
+
+export async function POST(request: NextRequest) {
+  try {
+    const isAdmin = await verifyAuth();
+    if (!isAdmin) {
+      return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    }
+
+    const body = await request.json().catch(() => ({} as Record<string, unknown>));
+    const settings = (await loadLatestOverlaySettings()) || { ...DEFAULT_OVERLAY_SETTINGS };
+
+    if (!settings.youtubeConnected) {
+      return NextResponse.json(
+        { success: false, error: 'YouTube account is not connected yet.' },
+        { status: 400 }
+      );
+    }
+
+    const tokenResult = await getValidYoutubeAccessToken();
+    if ('error' in tokenResult) {
+      await persistOverlaySettings({
+        ...settings,
+        ...(tokenResult.invalidGrant ? { youtubeConnected: false } : {}),
+        youtubeLastSyncStatus: `⚠️ ${tokenResult.error}`,
+        youtubeLastSyncedAt: Date.now(),
+      });
+      return NextResponse.json(
+        { success: false, error: tokenResult.error, invalidGrant: Boolean(tokenResult.invalidGrant) },
+        { status: 401 }
+      );
+    }
+
+    const effectiveReplacements = Array.isArray(body?.replacements)
+      ? normalizeYoutubeTitleReplacements(body.replacements)
+      : settings.youtubeTitleReplacements;
+
+    const privacy =
+      body?.privacyStatus === 'public' ||
+      body?.privacyStatus === 'unlisted' ||
+      body?.privacyStatus === 'private'
+        ? body.privacyStatus
+        : settings.youtubeSchedulePrivacy || 'public';
+
+    const latency =
+      body?.latencyPreference === 'normal' ||
+      body?.latencyPreference === 'low' ||
+      body?.latencyPreference === 'ultraLow'
+        ? body.latencyPreference
+        : settings.youtubeScheduleLatency || 'low';
+
+    const preferredStreamId =
+      typeof body?.streamId === 'string' && body.streamId.trim()
+        ? body.streamId.trim()
+        : settings.youtubeScheduleStreamId || undefined;
+
+    const effectiveSettings = {
+      ...settings,
+      youtubeTitleReplacements: effectiveReplacements,
+      youtubeSchedulePrivacy: privacy,
+      youtubeScheduleLatency: latency,
+      youtubeScheduleStreamId: preferredStreamId || '',
+    };
+
+    const resolvedTitle =
+      typeof body?.title === 'string' && body.title.trim()
+        ? body.title.trim()
+        : await resolveFormattedYoutubeScheduleTitle(effectiveSettings);
+
+    const created = await createAndBindScheduledYoutubeStream(tokenResult.accessToken, {
+      title: resolvedTitle,
+      privacyStatus: privacy,
+      latencyPreference: latency,
+      preferredStreamId,
+    });
+
+    if (!created.success) {
+      await persistOverlaySettings({
+        ...effectiveSettings,
+        youtubeLastSyncStatus: `❌ ${created.error || 'Could not schedule stream'}`,
+        youtubeLastSyncedAt: Date.now(),
+      });
+      return NextResponse.json(
+        { success: false, stillLive: Boolean(created.stillLive), error: created.error },
+        { status: created.stillLive ? 409 : 400 }
+      );
+    }
+
+    const statusMsg =
+      created.message || `📅 Scheduled next stream ("${created.title}")`;
+
+    await persistOverlaySettings({
+      ...effectiveSettings,
+      youtubeLastSyncedBroadcastId: created.broadcastId || settings.youtubeLastSyncedBroadcastId,
+      youtubeLastSyncedTitle: created.title || settings.youtubeLastSyncedTitle,
+      youtubeLastSyncedAt: Date.now(),
+      youtubeLastSyncStatus: statusMsg,
+    });
+
+    return NextResponse.json({
+      success: true,
+      alreadyScheduled: Boolean(created.alreadyScheduled),
+      broadcastId: created.broadcastId,
+      title: created.title,
+      streamId: created.streamId,
+      streamTitle: created.streamTitle,
+      privacyStatus: created.privacyStatus,
+      lifeCycleStatus: created.lifeCycleStatus || 'ready',
+      watchUrl: created.watchUrl,
+      message: statusMsg,
+    });
+  } catch (err) {
+    return NextResponse.json(
+      { success: false, error: err instanceof Error ? err.message : 'Unexpected schedule error' },
+      { status: 500 }
+    );
+  }
+}

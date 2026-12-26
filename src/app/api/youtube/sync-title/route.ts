@@ -153,6 +153,9 @@ export async function POST(request: NextRequest) {
       ...persistBase,
       youtubeLastSyncedTitle: sanitizedTitle,
       youtubeLastSyncedBroadcastId: broadcast.id,
+      ...(lifeStatus === 'live' || lifeStatus === 'liveStarting'
+        ? { youtubeLastKnownLiveBroadcastId: broadcast.id }
+        : {}),
       youtubeLastSyncedAt: Date.now(),
       youtubeLastSyncStatus: statusText,
     });

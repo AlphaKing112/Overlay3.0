@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyAuth } from '@/lib/api-auth';
 import { loadLatestOverlaySettings, persistOverlaySettings } from '@/lib/server-settings-store';
-import { fetchYoutubeLiveDetectorStatus, getValidYoutubeAccessToken } from '@/lib/youtube-oauth';
+import {
+  fetchYoutubeLiveDetectorStatus,
+  getValidYoutubeAccessToken,
+  tryAutoScheduleNextStreamOnEnd,
+} from '@/lib/youtube-oauth';
 import { DEFAULT_OVERLAY_SETTINGS } from '@/types/settings';
 
 export const dynamic = 'force-dynamic';
@@ -56,6 +60,48 @@ export async function GET(request: NextRequest) {
 
     if (error) {
       return NextResponse.json({ ...status, error }, { status: 502 });
+    }
+
+    // Track last seen active live broadcast so natural YouTube Auto-Stop completion can auto-schedule the next one
+    if (status.isLive && status.broadcastId && settings.youtubeLastKnownLiveBroadcastId !== status.broadcastId) {
+      await persistOverlaySettings({
+        ...settings,
+        youtubeLastKnownLiveBroadcastId: status.broadcastId,
+      });
+    } else if (
+      !status.isLive &&
+      !status.isStartingOrTesting &&
+      status.lifeCycleStatus === 'offline' &&
+      settings.youtubeAutoScheduleOnEnd
+    ) {
+      const prevLiveId = (
+        settings.youtubeLastKnownLiveBroadcastId ||
+        settings.youtubeLastSyncedBroadcastId ||
+        ''
+      ).trim();
+      if (prevLiveId && settings.youtubeLastAutoScheduledFromBroadcastId !== prevLiveId) {
+        const autoRes = await tryAutoScheduleNextStreamOnEnd({
+          accessToken: tokenResult.accessToken,
+          settings,
+          endedBroadcastId: prevLiveId,
+          verifyEndedOnYoutube: true,
+        });
+        if (autoRes.scheduled?.success && autoRes.scheduled.broadcastId) {
+          return NextResponse.json({
+            connected: true,
+            isLive: false,
+            isStartingOrTesting: false,
+            lifeCycleStatus: 'ready',
+            broadcastId: autoRes.scheduled.broadcastId,
+            title: autoRes.scheduled.title || '',
+            privacyStatus: autoRes.scheduled.privacyStatus,
+            watchUrl: autoRes.scheduled.watchUrl,
+            checkedAt: Date.now(),
+            cached: false,
+            autoScheduledNext: autoRes.scheduled,
+          });
+        }
+      }
     }
 
     return NextResponse.json(status);

@@ -126,6 +126,8 @@ async function handlePOST(request: NextRequest) {
         settings.youtubeLastSyncedBroadcastId = existingSettings.youtubeLastSyncedBroadcastId;
         settings.youtubeLastSyncedAt = existingSettings.youtubeLastSyncedAt;
         settings.youtubeLastSyncStatus = existingSettings.youtubeLastSyncStatus;
+        settings.youtubeLastKnownLiveBroadcastId = existingSettings.youtubeLastKnownLiveBroadcastId;
+        settings.youtubeLastAutoScheduledFromBroadcastId = existingSettings.youtubeLastAutoScheduledFromBroadcastId;
       }
     }
     

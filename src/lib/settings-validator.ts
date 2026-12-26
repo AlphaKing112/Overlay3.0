@@ -719,6 +719,22 @@ export function validateAndSanitizeSettings(input: unknown): OverlaySettings {
     youtubeLastSyncedAt: typeof cleanSettings.youtubeLastSyncedAt === 'number' ? Math.max(0, cleanSettings.youtubeLastSyncedAt) : DEFAULT_OVERLAY_SETTINGS.youtubeLastSyncedAt,
     youtubeLastSyncStatus: typeof cleanSettings.youtubeLastSyncStatus === 'string' ? cleanSettings.youtubeLastSyncStatus.slice(0, 300) : DEFAULT_OVERLAY_SETTINGS.youtubeLastSyncStatus,
     youtubeTitleReplacements: Array.isArray(cleanSettings.youtubeTitleReplacements) ? cleanSettings.youtubeTitleReplacements : DEFAULT_OVERLAY_SETTINGS.youtubeTitleReplacements,
+    youtubeAutoScheduleOnEnd: typeof cleanSettings.youtubeAutoScheduleOnEnd === 'boolean' ? cleanSettings.youtubeAutoScheduleOnEnd : DEFAULT_OVERLAY_SETTINGS.youtubeAutoScheduleOnEnd,
+    youtubeSchedulePrivacy:
+      cleanSettings.youtubeSchedulePrivacy === 'public' ||
+      cleanSettings.youtubeSchedulePrivacy === 'unlisted' ||
+      cleanSettings.youtubeSchedulePrivacy === 'private'
+        ? cleanSettings.youtubeSchedulePrivacy
+        : DEFAULT_OVERLAY_SETTINGS.youtubeSchedulePrivacy,
+    youtubeScheduleLatency:
+      cleanSettings.youtubeScheduleLatency === 'normal' ||
+      cleanSettings.youtubeScheduleLatency === 'low' ||
+      cleanSettings.youtubeScheduleLatency === 'ultraLow'
+        ? cleanSettings.youtubeScheduleLatency
+        : DEFAULT_OVERLAY_SETTINGS.youtubeScheduleLatency,
+    youtubeScheduleStreamId: typeof cleanSettings.youtubeScheduleStreamId === 'string' ? cleanSettings.youtubeScheduleStreamId.slice(0, 128) : DEFAULT_OVERLAY_SETTINGS.youtubeScheduleStreamId,
+    youtubeLastKnownLiveBroadcastId: typeof cleanSettings.youtubeLastKnownLiveBroadcastId === 'string' ? cleanSettings.youtubeLastKnownLiveBroadcastId.slice(0, 128) : DEFAULT_OVERLAY_SETTINGS.youtubeLastKnownLiveBroadcastId,
+    youtubeLastAutoScheduledFromBroadcastId: typeof cleanSettings.youtubeLastAutoScheduledFromBroadcastId === 'string' ? cleanSettings.youtubeLastAutoScheduledFromBroadcastId.slice(0, 128) : DEFAULT_OVERLAY_SETTINGS.youtubeLastAutoScheduledFromBroadcastId,
     showCountdown: typeof cleanSettings.showCountdown === 'boolean' ? cleanSettings.showCountdown : DEFAULT_OVERLAY_SETTINGS.showCountdown,
     countdownTitle: typeof cleanSettings.countdownTitle === 'string' ? cleanSettings.countdownTitle.slice(0, 60) : DEFAULT_OVERLAY_SETTINGS.countdownTitle,
     countdownStartSeconds: typeof cleanSettings.countdownStartSeconds === 'number' ? Math.max(0, Math.min(8640000, Math.round(cleanSettings.countdownStartSeconds))) : DEFAULT_OVERLAY_SETTINGS.countdownStartSeconds,

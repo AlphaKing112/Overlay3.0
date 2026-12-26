@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { authenticatedFetch } from '@/lib/client-auth';
 import { OverlaySettings, DEFAULT_OVERLAY_SETTINGS, type UrlItem, type YoutubeTitleReplacementRule } from '@/types/settings';
 import { formatYoutubeTitleFromTwitch, sanitizeYoutubeTitle } from '@/lib/youtube-title-transform';
-import type { YoutubeLiveDetectorStatus } from '@/lib/youtube-oauth';
+import type { YoutubeLiveDetectorStatus, YoutubeStreamKeyItem } from '@/lib/youtube-oauth';
 import { API_KEYS } from '@/utils/overlay-constants';
 import { AdminShell, CollapsibleSection, type AdminNavCategory, type AdminNavSection } from '@/components/AdminShell';
 import { OverlayPreviewModal } from '@/components/OverlayPreviewModal';
@@ -32,6 +32,9 @@ export default function SettingsConfigPage() {
   const [ytSavingConfig, setYtSavingConfig] = useState(false);
   const [ytSyncingNow, setYtSyncingNow] = useState(false);
   const [ytEndingNow, setYtEndingNow] = useState(false);
+  const [ytSchedulingNow, setYtSchedulingNow] = useState(false);
+  const [ytStreamKeys, setYtStreamKeys] = useState<YoutubeStreamKeyItem[]>([]);
+  const [ytLoadingStreams, setYtLoadingStreams] = useState(false);
   const [ytActionFeedback, setYtActionFeedback] = useState<{ success?: boolean; message?: string } | null>(null);
   const [ytLiveStatus, setYtLiveStatus] = useState<YoutubeLiveDetectorStatus | null>(null);
   const [ytCheckingStatus, setYtCheckingStatus] = useState(false);
@@ -265,6 +268,20 @@ export default function SettingsConfigPage() {
     }
   }, []);
 
+  const loadYoutubeStreams = useCallback(async () => {
+    setYtLoadingStreams(true);
+    try {
+      const res = await authenticatedFetch('/api/youtube/streams');
+      if (!res.ok) return;
+      const data = await res.json().catch(() => null);
+      if (data?.success && Array.isArray(data.streams)) {
+        setYtStreamKeys(data.streams);
+      }
+    } catch {} finally {
+      setYtLoadingStreams(false);
+    }
+  }, []);
+
   useEffect(() => {
     if (isAuthenticated) {
       loadSettings();
@@ -275,10 +292,12 @@ export default function SettingsConfigPage() {
   useEffect(() => {
     if (!isAuthenticated || !settings.youtubeConnected) {
       setYtLiveStatus(null);
+      setYtStreamKeys([]);
       return;
     }
 
     checkYoutubeLiveStatus(false);
+    loadYoutubeStreams();
     const interval = setInterval(() => {
       if (typeof document === 'undefined' || document.visibilityState === 'visible') {
         checkYoutubeLiveStatus(false);
@@ -286,7 +305,7 @@ export default function SettingsConfigPage() {
     }, 60000);
 
     return () => clearInterval(interval);
-  }, [isAuthenticated, settings.youtubeConnected, checkYoutubeLiveStatus]);
+  }, [isAuthenticated, settings.youtubeConnected, checkYoutubeLiveStatus, loadYoutubeStreams]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -419,7 +438,8 @@ export default function SettingsConfigPage() {
       if (res.ok && data.success) {
         setSettings((prev) => ({
           ...prev,
-          youtubeLastSyncedBroadcastId: '',
+          youtubeLastSyncedBroadcastId: data.scheduledNext?.broadcastId || '',
+          youtubeLastSyncedTitle: data.scheduledNext?.title || prev.youtubeLastSyncedTitle,
           youtubeLastSyncedAt: Date.now(),
           youtubeLastSyncStatus: data.message || 'Ended YouTube stream',
         }));
@@ -443,6 +463,46 @@ export default function SettingsConfigPage() {
       });
     } finally {
       setYtEndingNow(false);
+    }
+  };
+
+  const handleScheduleNextYoutubeStream = async () => {
+    setYtSchedulingNow(true);
+    setYtActionFeedback(null);
+    try {
+      const res = await authenticatedFetch('/api/youtube/schedule-next', {
+        method: 'POST',
+        body: JSON.stringify({
+          replacements: settings.youtubeTitleReplacements || [],
+          privacyStatus: settings.youtubeSchedulePrivacy || 'public',
+          latencyPreference: settings.youtubeScheduleLatency || 'low',
+          streamId: settings.youtubeScheduleStreamId || undefined,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success) {
+        setSettings((prev) => ({
+          ...prev,
+          youtubeLastSyncedBroadcastId: data.broadcastId || prev.youtubeLastSyncedBroadcastId,
+          youtubeLastSyncedTitle: data.title || prev.youtubeLastSyncedTitle,
+          youtubeLastSyncedAt: Date.now(),
+          youtubeLastSyncStatus: data.message || `Scheduled "${data.title}"`,
+        }));
+        setYtActionFeedback({ success: true, message: data.message || `📅 Scheduled "${data.title}"` });
+        setToast({ type: 'saved', message: data.message || 'Scheduled next YouTube stream!' });
+        setTimeout(() => setToast(null), 4000);
+        checkYoutubeLiveStatus(true);
+      } else {
+        const msg = data.error || 'Could not schedule next YouTube stream';
+        setYtActionFeedback({ success: false, message: `❌ ${msg}` });
+      }
+    } catch (err) {
+      setYtActionFeedback({
+        success: false,
+        message: `❌ ${err instanceof Error ? err.message : 'Schedule error'}`,
+      });
+    } finally {
+      setYtSchedulingNow(false);
     }
   };
 
@@ -2235,6 +2295,106 @@ export default function SettingsConfigPage() {
                   })()}
                 </div>
 
+                {/* Auto-Schedule Next Stream When Current Stream Ends */}
+                <div
+                  style={{
+                    background: 'rgba(255, 255, 255, 0.03)',
+                    border: `1px solid ${settings.youtubeAutoScheduleOnEnd ? 'rgba(34, 197, 94, 0.35)' : 'rgba(255, 255, 255, 0.1)'}`,
+                    borderRadius: '10px',
+                    padding: '14px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '12px',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px' }}>
+                    <div style={{ flex: '1 1 240px' }}>
+                      <div style={{ fontWeight: 700, fontSize: '0.92em', color: '#f8fafc', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                        <span>📅 Auto-Schedule Next Stream on End</span>
+                        <span style={{ fontSize: '0.78em', fontWeight: 700, color: settings.youtubeAutoScheduleOnEnd ? '#4ade80' : '#94a3b8' }}>
+                          {settings.youtubeAutoScheduleOnEnd ? 'ENABLED' : 'OFF'}
+                        </span>
+                      </div>
+                      <div style={{ fontSize: '0.78em', opacity: 0.72, marginTop: '2px' }}>
+                        Every time your YouTube stream ends (via End YouTube or YouTube Auto-Stop), automatically create a clean next scheduled broadcast (with Auto-Start &amp; Auto-Stop) bound to your stream key.
+                      </div>
+                    </div>
+                    <label className="toggle-switch" title="Automatically schedule next YouTube live broadcast after current stream ends">
+                      <input
+                        type="checkbox"
+                        checked={settings.youtubeAutoScheduleOnEnd ?? false}
+                        onChange={(e) => handleSettingsChange({ youtubeAutoScheduleOnEnd: e.target.checked })}
+                      />
+                      <span className="toggle-slider"></span>
+                    </label>
+                  </div>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 175px), 1fr))', gap: '10px' }}>
+                    <div>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '4px' }}>
+                        <label className="input-label" style={{ fontWeight: 'bold', margin: 0, fontSize: '0.8em' }}>
+                          🔑 Stream Key to Bind
+                        </label>
+                        {settings.youtubeConnected && (
+                          <button
+                            type="button"
+                            onClick={loadYoutubeStreams}
+                            disabled={ytLoadingStreams}
+                            style={{ background: 'none', border: 'none', color: '#7dd3fc', fontSize: '0.74em', cursor: 'pointer', padding: 0 }}
+                          >
+                            {ytLoadingStreams ? '⏳' : '↻ Refresh'}
+                          </button>
+                        )}
+                      </div>
+                      <select
+                        className="text-input"
+                        value={settings.youtubeScheduleStreamId || ''}
+                        onChange={(e) => handleSettingsChange({ youtubeScheduleStreamId: e.target.value })}
+                        style={{ width: '100%' }}
+                      >
+                        <option value="">Auto (Default stream key)</option>
+                        {ytStreamKeys.map((sk) => (
+                          <option key={sk.id} value={sk.id}>
+                            {sk.title}{sk.streamNameMasked ? ` (${sk.streamNameMasked})` : ''}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="input-label" style={{ fontWeight: 'bold', marginBottom: '4px', fontSize: '0.8em' }}>
+                        🔒 Privacy
+                      </label>
+                      <select
+                        className="text-input"
+                        value={settings.youtubeSchedulePrivacy || 'public'}
+                        onChange={(e) => handleSettingsChange({ youtubeSchedulePrivacy: e.target.value as 'public' | 'unlisted' | 'private' })}
+                        style={{ width: '100%' }}
+                      >
+                        <option value="public">🌐 Public</option>
+                        <option value="unlisted">🔗 Unlisted</option>
+                        <option value="private">🔒 Private</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="input-label" style={{ fontWeight: 'bold', marginBottom: '4px', fontSize: '0.8em' }}>
+                        ⚡ Latency
+                      </label>
+                      <select
+                        className="text-input"
+                        value={settings.youtubeScheduleLatency || 'low'}
+                        onChange={(e) => handleSettingsChange({ youtubeScheduleLatency: e.target.value as 'normal' | 'low' | 'ultraLow' })}
+                        style={{ width: '100%' }}
+                      >
+                        <option value="low">⚡ Low latency</option>
+                        <option value="ultraLow">🚀 Ultra-low latency</option>
+                        <option value="normal">🛡️ Normal latency</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+
               {/* Action Buttons */}
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
                 <button
@@ -2272,6 +2432,16 @@ export default function SettingsConfigPage() {
                       title="Immediately finalize and end your active YouTube live broadcast"
                     >
                       {ytEndingNow ? '⏳ Ending...' : '🛑 End YouTube Stream'}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-small"
+                      onClick={handleScheduleNextYoutubeStream}
+                      disabled={ytSchedulingNow}
+                      style={{ background: 'rgba(56, 189, 248, 0.14)', borderColor: 'rgba(56, 189, 248, 0.35)', color: '#7dd3fc' }}
+                      title="Create & bind a clean scheduled YouTube broadcast right now using your selected stream key"
+                    >
+                      {ytSchedulingNow ? '⏳ Scheduling...' : '📅 Schedule Next Stream'}
                     </button>
                     <button
                       type="button"

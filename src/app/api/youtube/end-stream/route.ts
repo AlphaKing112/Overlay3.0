@@ -1,7 +1,12 @@
 import { NextResponse } from 'next/server';
 import { verifyAuth } from '@/lib/api-auth';
 import { loadLatestOverlaySettings, persistOverlaySettings } from '@/lib/server-settings-store';
-import { endYoutubeBroadcast, getValidYoutubeAccessToken, invalidateYoutubeLiveDetectorCache } from '@/lib/youtube-oauth';
+import {
+  endYoutubeBroadcast,
+  getValidYoutubeAccessToken,
+  invalidateYoutubeLiveDetectorCache,
+  tryAutoScheduleNextStreamOnEnd,
+} from '@/lib/youtube-oauth';
 import { DEFAULT_OVERLAY_SETTINGS } from '@/types/settings';
 
 export const dynamic = 'force-dynamic';
@@ -51,14 +56,45 @@ export async function POST() {
       );
     }
 
-    const message = `🛑 Ended YouTube stream ("${result.title || 'Live'}")`;
+    const endedTitle = result.title || 'Live';
+    const message = `🛑 Ended YouTube stream ("${endedTitle}")`;
     invalidateYoutubeLiveDetectorCache();
-    await persistOverlaySettings({
+
+    const postEndSettings = {
       ...settings,
+      youtubeLastKnownLiveBroadcastId: '',
       youtubeLastSyncedBroadcastId: '',
       youtubeLastSyncedAt: Date.now(),
       youtubeLastSyncStatus: message,
-    });
+    };
+
+    if (settings.youtubeAutoScheduleOnEnd && result.broadcastId) {
+      const autoRes = await tryAutoScheduleNextStreamOnEnd({
+        accessToken: tokenResult.accessToken,
+        settings: postEndSettings,
+        endedBroadcastId: result.broadcastId,
+      });
+      const scheduled = autoRes.scheduled;
+      if (scheduled?.success && scheduled.broadcastId) {
+        const combinedMsg = `🛑 Ended "${endedTitle}" & 📅 scheduled next stream ("${scheduled.title || 'Live'}")`;
+        return NextResponse.json({
+          success: true,
+          broadcastId: result.broadcastId,
+          title: result.title,
+          lifeCycleStatus: result.lifeCycleStatus || 'complete',
+          message: combinedMsg,
+          scheduledNext: {
+            broadcastId: scheduled.broadcastId,
+            title: scheduled.title,
+            streamTitle: scheduled.streamTitle,
+            watchUrl: scheduled.watchUrl,
+            privacyStatus: scheduled.privacyStatus,
+          },
+        });
+      }
+    }
+
+    await persistOverlaySettings(postEndSettings);
 
     return NextResponse.json({
       success: true,

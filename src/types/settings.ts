@@ -381,6 +381,12 @@ export interface OverlaySettings {
   youtubeLastSyncedAt?: number;
   youtubeLastSyncStatus?: string;
   youtubeTitleReplacements?: YoutubeTitleReplacementRule[];
+  youtubeAutoScheduleOnEnd?: boolean;
+  youtubeSchedulePrivacy?: 'public' | 'unlisted' | 'private';
+  youtubeScheduleLatency?: 'normal' | 'low' | 'ultraLow';
+  youtubeScheduleStreamId?: string;
+  youtubeLastKnownLiveBroadcastId?: string;
+  youtubeLastAutoScheduledFromBroadcastId?: string;
 
   // Subathon / Stream Countdown Timer
   showCountdown?: boolean;
@@ -728,6 +734,12 @@ export const DEFAULT_OVERLAY_SETTINGS: OverlaySettings = {
   youtubeLastSyncedAt: 0,
   youtubeLastSyncStatus: '',
   youtubeTitleReplacements: [],
+  youtubeAutoScheduleOnEnd: false,
+  youtubeSchedulePrivacy: 'public',
+  youtubeScheduleLatency: 'low',
+  youtubeScheduleStreamId: '',
+  youtubeLastKnownLiveBroadcastId: '',
+  youtubeLastAutoScheduledFromBroadcastId: '',
   showCountdown: false,
   countdownTitle: 'SUBATHON',
   countdownStartSeconds: 3600,
@@ -1028,6 +1040,12 @@ export const SETTINGS_CONFIG: Record<Exclude<keyof OverlaySettings, 'todos' | 'u
   youtubeLastSyncedBroadcastId: 'string',
   youtubeLastSyncedAt: 'number',
   youtubeLastSyncStatus: 'string',
+  youtubeAutoScheduleOnEnd: 'boolean',
+  youtubeSchedulePrivacy: 'string',
+  youtubeScheduleLatency: 'string',
+  youtubeScheduleStreamId: 'string',
+  youtubeLastKnownLiveBroadcastId: 'string',
+  youtubeLastAutoScheduledFromBroadcastId: 'string',
   showCountdown: 'boolean',
   countdownTitle: 'string',
   countdownStartSeconds: 'number',

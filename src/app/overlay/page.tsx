@@ -3838,6 +3838,21 @@ function OverlayPage() {
                   }).catch(() => {});
                 }
               }
+
+              // Check after YouTube Auto-Stop delay to auto-schedule next broadcast when enabled
+              if (seSettingsRef.current.youtubeConnected && seSettingsRef.current.youtubeAutoScheduleOnEnd) {
+                for (const delayMs of [75000, 150000]) {
+                  setTimeout(() => {
+                    if (!isActive || lastLoggedStateRef.current.isStreaming) return;
+                    if (!seSettingsRef.current.youtubeConnected || !seSettingsRef.current.youtubeAutoScheduleOnEnd) return;
+                    fetch('/api/youtube/auto-schedule-check', {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({ trigger: 'obs_stream_stop' }),
+                    }).catch(() => {});
+                  }, delayMs);
+                }
+              }
             }
           }
         });
