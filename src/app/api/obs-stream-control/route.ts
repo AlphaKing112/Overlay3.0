@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { kv } from '@vercel/kv';
+import { verifyAdminOrOverlayAuth } from '@/lib/api-auth';
 import { broadcastSettings } from '@/lib/settings-broadcast';
 import {
   safeObsStreamControlResult,
@@ -21,6 +22,10 @@ export const dynamic = 'force-dynamic';
  */
 export async function POST(request: NextRequest) {
   try {
+    const role = await verifyAdminOrOverlayAuth(request);
+    if (!role) {
+      return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    }
     const body = await request.json();
     const { action, obsUrl, obsPassword } = body;
     console.log(`📡 [OBS-STREAM-CONTROL POST] Action requested: "${action}"`);

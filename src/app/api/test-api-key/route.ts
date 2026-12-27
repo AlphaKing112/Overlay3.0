@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyAuth } from '@/lib/api-auth';
+import { isSafeExternalUrl } from '@/lib/ssrf';
 import { loadLatestOverlaySettings } from '@/lib/server-settings-store';
 import { API_KEYS } from '@/utils/overlay-constants';
 
@@ -147,6 +148,12 @@ export async function POST(request: NextRequest) {
       const url = /^https?:\/\//i.test(key)
         ? key
         : `https://stats.srt.belabox.net/${encodeURIComponent(key)}`;
+      if (!isSafeExternalUrl(url, { allowHttp: true })) {
+        return NextResponse.json({
+          success: false,
+          message: '❌ Invalid or disallowed Belabox URL.',
+        }, { status: 400 });
+      }
       const res = await fetchWithTimeout(url, {
         headers: { Accept: 'application/json, text/plain, */*' },
       });

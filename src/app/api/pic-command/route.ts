@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { kv } from '@vercel/kv';
+import { verifyAdminOrOverlayAuth } from '@/lib/api-auth';
+import { isValidDiscordWebhookUrl } from '@/lib/ssrf';
 import {
   getStreamElementsChannelId,
   getStreamElementsUserPoints,
@@ -63,7 +65,7 @@ async function postSnapshotToDiscord(options: {
 }): Promise<{ success: boolean; error?: string }> {
   const { webhookUrl, imageData, username, displayName, pointsSpent = 200, sceneName } = options;
 
-  if (!webhookUrl || !webhookUrl.startsWith('https://')) {
+  if (!webhookUrl || !isValidDiscordWebhookUrl(webhookUrl)) {
     return { success: false, error: 'Invalid or missing Discord Webhook URL' };
   }
 
@@ -138,6 +140,11 @@ async function postSnapshotToDiscord(options: {
  */
 export async function POST(request: NextRequest) {
   try {
+    const role = await verifyAdminOrOverlayAuth(request);
+    if (!role) {
+      return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    }
+
     const body = await request.json();
     const action = body.action || 'process_pic';
     const settings = await getSettings();
@@ -412,7 +419,7 @@ export async function POST(request: NextRequest) {
     // ==========================================
     if (action === 'test') {
       const targetWebhook = webhookUrl || body.webhookUrl;
-      if (!targetWebhook || !targetWebhook.startsWith('https://')) {
+      if (!targetWebhook || !isValidDiscordWebhookUrl(targetWebhook)) {
         return NextResponse.json({
           success: false,
           error: 'Please enter a valid Discord Webhook URL (starts with https://discord.com/api/webhooks/...)'

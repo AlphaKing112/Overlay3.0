@@ -114,3 +114,4 @@ export async function GET(request: NextRequest) {
     return redirectWithError(err instanceof Error ? err.message : 'Unexpected OAuth error');
   }
 }
+

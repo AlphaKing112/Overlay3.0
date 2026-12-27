@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { kv } from '@vercel/kv';
+import { verifyAdminOrOverlayAuth } from '@/lib/api-auth';
 import { OverlayLogger } from '@/lib/logger';
 import { loadLatestOverlaySettings } from '@/lib/server-settings-store';
 import { autoEndYoutubeStreamAfterObsStop } from '@/lib/youtube-oauth';
@@ -81,6 +82,10 @@ export async function GET(): Promise<NextResponse> {
 
 export async function POST(req: NextRequest): Promise<NextResponse> {
   try {
+    const role = await verifyAdminOrOverlayAuth(req);
+    if (!role) {
+      return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    }
     const body = await req.json();
     const now = Date.now();
 

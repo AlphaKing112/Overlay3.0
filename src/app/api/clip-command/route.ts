@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { kv } from '@vercel/kv';
+import { verifyAdminOrOverlayAuth } from '@/lib/api-auth';
+import { isValidDiscordWebhookUrl } from '@/lib/ssrf';
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
@@ -196,7 +198,7 @@ async function postClipToDiscord(options: {
 }): Promise<{ success: boolean; error?: string }> {
   const { webhookUrl, videoBuffer, filename, username, displayName, duration, pointsSpent = 300, sceneName, title } = options;
 
-  if (!webhookUrl || !webhookUrl.startsWith('https://')) {
+  if (!webhookUrl || !isValidDiscordWebhookUrl(webhookUrl)) {
     return { success: false, error: 'Invalid or missing Discord Webhook URL' };
   }
 
@@ -261,6 +263,11 @@ async function postClipToDiscord(options: {
  */
 export async function POST(request: NextRequest) {
   try {
+    const role = await verifyAdminOrOverlayAuth(request);
+    if (!role) {
+      return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    }
+
     const body = await request.json();
     const action = body.action || 'process_and_upload';
     const settings = await getSettings();
@@ -373,7 +380,7 @@ export async function POST(request: NextRequest) {
         // Post to Discord Webhook if enabled & configured
         let discordPosted = false;
         let discordMode: 'mp4_attachment' | 'thumbnail_embed' | 'skipped' = 'skipped';
-        if (discordEnabled && targetWebhook && targetWebhook.startsWith('https://')) {
+        if (discordEnabled && targetWebhook && isValidDiscordWebhookUrl(targetWebhook)) {
           const titleHeader = title && title.trim() ? ` "${title.trim()}"` : '';
           const pointsText = pointsCost > 0 ? ` (${pointsCost} StreamElements points)` : '';
           const sceneText = sceneName ? ` • \`${sceneName}\`` : '';
@@ -579,7 +586,7 @@ export async function POST(request: NextRequest) {
     // ==========================================
     if (action === 'test') {
       const testWebhook = body.webhookUrl || webhookUrl;
-      if (!testWebhook || !testWebhook.startsWith('https://')) {
+      if (!testWebhook || !isValidDiscordWebhookUrl(testWebhook)) {
         return NextResponse.json({ success: false, error: 'Please provide a valid Discord Webhook URL' }, { status: 400 });
       }
 
@@ -628,10 +635,21 @@ export async function POST(request: NextRequest) {
         }, { status: 400 });
       }
 
-      if (!replayPath) {
+      if (!replayPath || typeof replayPath !== 'string') {
         return NextResponse.json({
           success: false,
           error: 'Missing saved OBS replay path.'
+        }, { status: 400 });
+      }
+
+      // Restrict replayPath to known video extensions and block path traversal
+      const normalizedReplayPath = path.resolve(replayPath);
+      const allowedVideoExts = new Set(['.mp4', '.mkv', '.flv', '.mov', '.ts', '.webm']);
+      const ext = path.extname(normalizedReplayPath).toLowerCase();
+      if (replayPath.includes('\0') || replayPath.includes('..') || !allowedVideoExts.has(ext)) {
+        return NextResponse.json({
+          success: false,
+          error: 'Invalid replay file path or unsupported video format.'
         }, { status: 400 });
       }
 

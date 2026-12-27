@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { verifyAdminOrOverlayAuth } from '@/lib/api-auth';
 import {
   getObsSceneItems,
   toggleObsSceneItem,
@@ -53,6 +54,10 @@ async function getObsConnectionInfo(overrideUrl?: string, overridePassword?: str
 
 export async function GET(request: NextRequest) {
   try {
+    const role = await verifyAdminOrOverlayAuth(request);
+    if (!role) {
+      return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    }
     const searchParams = request.nextUrl.searchParams;
     const sceneName = searchParams.get('sceneName') || '';
 
@@ -118,6 +123,10 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
+    const role = await verifyAdminOrOverlayAuth(request);
+    if (!role) {
+      return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    }
     const body = await request.json();
     const { action, sceneName, sceneItemId, sourceName, enabled, obsUrl, obsPassword } = body;
     const isRemove = action === 'remove';

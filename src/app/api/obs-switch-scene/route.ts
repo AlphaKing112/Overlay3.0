@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { verifyAdminOrOverlayAuth } from '@/lib/api-auth';
 import {
   safeObsSwitchScene,
   getCurrentObsScene,
@@ -62,6 +63,10 @@ async function getObsConnectionInfo(overrideUrl?: string, overridePassword?: str
  */
 export async function GET(request: NextRequest) {
   try {
+    const role = await verifyAdminOrOverlayAuth(request);
+    if (!role) {
+      return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    }
     const now = Date.now();
     // 0. Check latest scene switch signal (respect 1.5s cache TTL across serverless lambdas)
     const cachedSignalTime = typeof globalThis !== 'undefined' ? ((globalThis as any).__cachedObsSceneSignalTime || 0) : 0;
@@ -188,6 +193,10 @@ export async function GET(request: NextRequest) {
  */
 export async function POST(request: NextRequest) {
   try {
+    const role = await verifyAdminOrOverlayAuth(request);
+    if (!role) {
+      return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    }
     const body = await request.json();
     const { sceneName, obsUrl, obsPassword } = body;
 

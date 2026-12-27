@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { kv } from '@vercel/kv';
+import { verifyAdminOrOverlayAuth } from '@/lib/api-auth';
 import { broadcastSettings } from '@/lib/settings-broadcast';
 import {
   safeObsSwitchScene,
@@ -57,8 +58,14 @@ async function saveSettingsPatch(patch: Record<string, any>) {
 
 export async function POST(req: NextRequest) {
   try {
+    const authRole = await verifyAdminOrOverlayAuth(req);
+    if (!authRole) {
+      return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    }
+
     const body = await req.json();
-    const { command, user = 'admin', isMod = true, isBroadcaster = true } = body;
+    const { command, user = 'admin', isMod = false, isBroadcaster = false } = body;
+    const isDashboardAdmin = authRole === 'admin' && Boolean(body.fromDashboard);
 
     if (!command || typeof command !== 'string') {
       return NextResponse.json({ success: false, error: 'Command string is required' }, { status: 400 });
@@ -86,14 +93,14 @@ export async function POST(req: NextRequest) {
       return false;
     });
 
-    // Check if command is globally disabled or specifically disabled (allow dashboard bypass)
-    if (foundConfig && !foundConfig.enabled && !body.fromDashboard) {
+    // Check if command is globally disabled or specifically disabled (allow authenticated admin dashboard bypass only)
+    if (foundConfig && !foundConfig.enabled && !isDashboardAdmin) {
       return NextResponse.json({ success: false, error: `Command "${rawCmd}" is currently disabled in switcher settings.` }, { status: 403 });
     }
 
     // Check role permissions: Admins -> Moderators -> Everyone
     const targetRole = foundConfig?.role || 'Everyone';
-    if (!body.fromDashboard) {
+    if (!isDashboardAdmin) {
       if (targetRole === 'Admins' && !isBroadcaster) {
         return NextResponse.json({ success: false, error: `Permission denied: ${rawCmd} requires Admin / Broadcaster.` }, { status: 403 });
       }
@@ -551,9 +558,15 @@ export async function POST(req: NextRequest) {
       }
 
       try {
+        const internalHeaders: Record<string, string> = { 'Content-Type': 'application/json' };
+        const cookieHeader = req.headers.get('cookie');
+        const overlayKeyHeader = req.headers.get('x-overlay-key');
+        if (cookieHeader) internalHeaders['cookie'] = cookieHeader;
+        if (overlayKeyHeader) internalHeaders['x-overlay-key'] = overlayKeyHeader;
+
         const clipRes = await fetch(`${req.nextUrl.origin}/api/clip-command`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: internalHeaders,
           body: JSON.stringify({
             action: 'create_twitch_clip',
             broadcasterId,

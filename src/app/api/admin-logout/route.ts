@@ -5,8 +5,9 @@ export async function POST(): Promise<NextResponse> {
   try {
     const cookieStore = await cookies();
     
-    // Clear the authentication cookie
+    // Clear authentication cookies
     cookieStore.delete('admin-auth');
+    cookieStore.delete('auth-token');
     
     return NextResponse.json({ success: true });
   } catch {

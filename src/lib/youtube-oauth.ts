@@ -91,12 +91,17 @@ export function invalidateYoutubeLiveDetectorCache(): void {
 }
 
 function getStateSigningSecret(): string {
-  return (
+  const secret = (
+    process.env.SESSION_SECRET ||
     process.env.API_SECRET ||
-    process.env.NEXT_PUBLIC_API_SECRET ||
+    process.env.ADMIN_SECRET ||
     process.env.ADMIN_PASSWORD ||
-    'overlay-youtube-oauth-secret'
-  );
+    ''
+  ).trim();
+  if (!secret) {
+    throw new Error('Server signing secret (ADMIN_PASSWORD / SESSION_SECRET) is not configured');
+  }
+  return secret;
 }
 
 export async function loadYoutubeSecrets(): Promise<YoutubeOAuthSecrets> {

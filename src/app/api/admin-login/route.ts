@@ -1,44 +1,60 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
+import {
+  checkLoginRateLimit,
+  clearLoginFailures,
+  createSessionToken,
+  getClientIpFromRequest,
+  recordLoginFailure,
+  timingSafeEqualStr,
+} from '@/lib/api-auth';
 
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD;
-const ADMIN_SECRET = process.env.ADMIN_SECRET || process.env.ADMIN_PASSWORD;
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
   try {
-    const { password } = await request.json();
-    
-    if (!password || !ADMIN_PASSWORD) {
+    if (!ADMIN_PASSWORD) {
       return NextResponse.json(
         { success: false, error: 'Admin password not configured. Please set ADMIN_PASSWORD environment variable.' },
-        { status: 401 }
+        { status: 500 }
       );
     }
-    
-    // Check user password
-    if (password === ADMIN_PASSWORD) {
+
+    const clientIp = getClientIpFromRequest(request);
+    const rateCheck = checkLoginRateLimit(clientIp);
+    if (!rateCheck.allowed) {
+      return NextResponse.json(
+        { success: false, error: 'Too many failed login attempts. Please try again later.' },
+        { status: 429, headers: { 'Retry-After': String(rateCheck.retryAfterSec) } }
+      );
+    }
+
+    const body = await request.json();
+    const password = typeof body?.password === 'string' ? body.password : '';
+
+    if (await timingSafeEqualStr(password, ADMIN_PASSWORD)) {
+      clearLoginFailures(clientIp);
+      const maxAge = 60 * 60 * 24; // 24 hours
+      const token = await createSessionToken(maxAge);
+      if (!token) {
+        return NextResponse.json({ success: false, error: 'Server configuration error' }, { status: 500 });
+      }
+
       const cookieStore = await cookies();
-      
-      // Set HTTP-only cookie with the internal secret for API authentication
-      cookieStore.set('admin-auth', ADMIN_SECRET || ADMIN_PASSWORD, {
+      cookieStore.set('auth-token', token, {
         httpOnly: true,
         secure: process.env.NODE_ENV === 'production',
-        sameSite: 'strict',
-        maxAge: 60 * 60 * 24, // 24 hours
+        sameSite: 'lax',
+        maxAge,
         path: '/',
       });
-      
+
       return NextResponse.json({ success: true });
-    } else {
-      return NextResponse.json(
-        { success: false, error: 'Invalid credentials' },
-        { status: 401 }
-      );
     }
+
+    recordLoginFailure(clientIp);
+    return NextResponse.json({ success: false, error: 'Invalid credentials' }, { status: 401 });
   } catch {
-    return NextResponse.json(
-      { success: false, error: 'Login failed' },
-      { status: 500 }
-    );
+    return NextResponse.json({ success: false, error: 'Login failed' }, { status: 500 });
   }
-} 
+}

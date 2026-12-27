@@ -1,4 +1,5 @@
 import { Metadata, Viewport } from 'next';
+import OverlayAuthBootstrap from '@/components/OverlayAuthBootstrap';
 
 export const metadata: Metadata = {
   title: 'Full Stream Map | IRL Overlay',
@@ -17,5 +18,10 @@ export default function MapLayout({
 }: {
   children: React.ReactNode;
 }) {
-  return <>{children}</>;
+  return (
+    <>
+      <OverlayAuthBootstrap />
+      {children}
+    </>
+  );
 }

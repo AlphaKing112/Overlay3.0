@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server';
 import { kv } from '@vercel/kv';
+import { stripSensitiveSettings, verifyAdminOrOverlayAuth, verifyAuth } from '@/lib/api-auth';
 import { addConnection, removeConnection, getConnectionInfo, connections } from '@/lib/settings-broadcast';
 
 export const dynamic = 'force-dynamic';
@@ -9,24 +10,29 @@ export const maxDuration = 25;
 export async function GET(request: NextRequest): Promise<Response> {
   const url = new URL(request.url);
   if (url.searchParams.get('status') === 'check') {
+    const isAdmin = await verifyAuth();
+    if (!isAdmin) {
+      return Response.json({ error: 'Unauthorized' }, { status: 401 });
+    }
     const connectionInfo = getConnectionInfo();
     return Response.json({
       connections: connectionInfo.count,
       ids: connectionInfo.ids,
-      timestamp: Date.now()
+      timestamp: Date.now(),
     });
   }
 
+  const role = await verifyAdminOrOverlayAuth(request);
+  const isPrivileged = role !== null;
   const encoder = new TextEncoder();
-  
+
   const stream = new ReadableStream({
     start(controller) {
       let lastModified = 0;
       const connectionId = `sse_${Date.now()}_${Math.random().toString(36).substring(2, 11)}`;
-      
-      // Register connection with broadcast system
-      addConnection(controller, connectionId);
-      
+
+      addConnection(controller, connectionId, isPrivileged);
+
       const sendSSE = (data: string) => {
         try {
           if (connections.has(connectionId)) {
@@ -36,7 +42,7 @@ export async function GET(request: NextRequest): Promise<Response> {
           removeConnection(connectionId);
         }
       };
-      
+
       const checkForUpdates = async () => {
         try {
           const now = Date.now();
@@ -44,36 +50,37 @@ export async function GET(request: NextRequest): Promise<Response> {
           const currentModified = (kvModified as number) || 0;
 
           if (currentModified > lastModified || !lastModified) {
-            const cachedModified = typeof globalThis !== 'undefined' ? (globalThis as any).__cachedOverlayModifiedTime : 0;
-            const cachedSettings = typeof globalThis !== 'undefined' ? (globalThis as any).__cachedOverlaySettings : null;
+            const cachedModified =
+              typeof globalThis !== 'undefined' ? (globalThis as any).__cachedOverlayModifiedTime : 0;
+            const cachedSettings =
+              typeof globalThis !== 'undefined' ? (globalThis as any).__cachedOverlaySettings : null;
             const kvSettings =
               cachedSettings && currentModified && cachedModified === currentModified
                 ? cachedSettings
                 : await kv.get('overlay_settings');
             if (kvSettings && typeof kvSettings === 'object') {
-              const settings = kvSettings;
+              const settings = kvSettings as Record<string, any>;
               lastModified = currentModified || now;
               if (typeof globalThis !== 'undefined') {
                 globalThis.__cachedOverlaySettings = settings;
                 globalThis.__cachedOverlaySettingsTime = now;
                 globalThis.__cachedOverlayModifiedTime = lastModified;
               }
+              const payload = isPrivileged ? settings : stripSensitiveSettings(settings);
               const settingsUpdate = {
-                ...settings,
+                ...payload,
                 type: 'settings_update',
-                timestamp: lastModified
+                timestamp: lastModified,
               };
               sendSSE(JSON.stringify(settingsUpdate));
             }
           }
         } catch {}
       };
-      
-      // Send initial connect handshake and immediate settings
+
       sendSSE(JSON.stringify({ type: 'connected', timestamp: Date.now() }));
       setTimeout(checkForUpdates, 100);
-      
-      // Heartbeat to keep connection alive
+
       const heartbeatInterval = setInterval(() => {
         try {
           if (connections.has(connectionId)) {
@@ -82,24 +89,25 @@ export async function GET(request: NextRequest): Promise<Response> {
         } catch {}
       }, 15000);
 
-      // Gracefully close quickly so short-lived instances never pin Fluid Provisioned Memory
       const graceTimeout = setTimeout(() => {
         clearInterval(interval);
         clearInterval(heartbeatInterval);
         removeConnection(connectionId);
-        try { controller.close(); } catch {}
+        try {
+          controller.close();
+        } catch {}
       }, 20000);
-      
-      // Periodic check for updates every 10s (saves ~70% Active CPU while maintaining fast responsiveness)
+
       const interval = setInterval(checkForUpdates, 10000);
-      
-      // Cleanup on abort
+
       request.signal.addEventListener('abort', () => {
         clearInterval(interval);
         clearInterval(heartbeatInterval);
         clearTimeout(graceTimeout);
         removeConnection(connectionId);
-        try { controller.close(); } catch {}
+        try {
+          controller.close();
+        } catch {}
       });
     },
   });
@@ -107,9 +115,8 @@ export async function GET(request: NextRequest): Promise<Response> {
   return new Response(stream, {
     headers: {
       'Content-Type': 'text/event-stream',
-      'Cache-Control': 'no-cache',
+      'Cache-Control': 'private, no-cache, no-store',
       'Connection': 'keep-alive',
-      'Access-Control-Allow-Origin': '*'
     },
   });
-} 
+}

@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { verifyAdminOrOverlayAuth } from '@/lib/api-auth';
+import { isSafeExternalUrl } from '@/lib/ssrf';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,11 +22,21 @@ const ERROR_CACHE_TTL_MS = 3000; // Cache offline 404/timeouts briefly to preven
 
 export async function GET(req: NextRequest) {
     try {
+        const role = await verifyAdminOrOverlayAuth(req);
+        if (!role) {
+            return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+        }
+
         const { searchParams } = new URL(req.url);
         const rawTargetUrl = searchParams.get('url');
 
         if (!rawTargetUrl) {
             return NextResponse.json({ error: 'URL is required' }, { status: 400 });
+        }
+
+        const normalizedCandidate = rawTargetUrl.startsWith('http') ? rawTargetUrl : `http://${rawTargetUrl}`;
+        if (!isSafeExternalUrl(normalizedCandidate, { allowHttp: true })) {
+            return NextResponse.json({ error: 'Invalid or disallowed target URL' }, { status: 400 });
         }
 
         // Clean cache busters from cache key so multiple requests match the cache

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { kv } from '@vercel/kv';
 import { validateAndSanitizeSettings, detectMaliciousKeys, DEPRECATED_SETTINGS_KEYS } from '@/lib/settings-validator';
-import { verifyAuth, logKVUsage } from '@/lib/api-auth';
+import { verifyAdminOrOverlayAuth, logKVUsage } from '@/lib/api-auth';
 import { broadcastSettings } from '@/lib/settings-broadcast';
 import { OverlayLogger } from '@/lib/logger';
 import { reconcileTodoBaselinesOnTotalDrop } from '@/utils/todo-challenges';
@@ -193,49 +193,36 @@ async function handlePOST(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
-  const isAuthenticated = await verifyAuth();
-  
-  if (!isAuthenticated) {
-    // Check if body only contains safe overlay updates (startLat, startLon, distanceCurrent, donationGoals)
+  const role = await verifyAdminOrOverlayAuth(request);
+
+  if (!role) {
+    return new NextResponse('Unauthorized', { status: 401 });
+  }
+
+  if (role === 'overlay') {
+    // Overlay browser source may only update narrow runtime telemetry/goal fields
     try {
       const cloned = request.clone();
       const body = await cloned.json();
       const updates = body?.settings || body || {};
-      const allowedKeys = [
+      const allowedOverlayKeys = [
         'startLat', 'startLon', 'distanceCurrent', 'donationGoals',
         'shoutout', 'totalTipCurrent', 'dailyTipCurrent', 'totalSubCurrent', 'dailySubCurrent',
         'obsStreamCommandSignal', 'obsSceneSwitchSignal',
         'obsSourceToggleSignal', 'obsSourceRemoveSignal',
-        'obsTelemetryEnabled', 'obsTelemetryInterval',
-        'obsAutoSwitchSceneToggle', 'obsSwitchOnlyWhileStreaming', 'obsInstantRecovery',
-        'obsChatAlertsEnabled', 'obsChecksBeforeSwitching', 'obsSwitchDelaySeconds',
-        'obsStartingSceneOnGoLive', 'obsStartingSceneName', 'obsStartingSceneCheckSeconds', 'obsStartingSceneMinDelaySeconds',
-        'obsLiveSceneName', 'obsLowSceneName', 'obsOfflineSceneName', 'obsRefreshSceneName', 'obsEndingSceneName', 'obsPrivacySceneName',
-        'obsLowBitrateTriggerEnabled', 'obsLowBitrateThreshold',
-        'obsOfflineBitrateTriggerEnabled', 'obsOfflineBitrateThreshold',
-        'rttTriggerEnabled', 'obsRttLowTriggerEnabled', 'obsRttThreshold',
-        'obsRttOfflineTriggerEnabled', 'obsRttOfflineThreshold',
-        'obsEndingChatMessageEnabled', 'obsEndingChatMessage',
-        'obsAutoStopStreamOnRaid', 'obsStreamCommandsEnabled',
-        'obsCommandPrefix', 'obsBotLanguage', 'obsReplyMode',
-        'obsCommandsPublicEnabled', 'obsCommandsModEnabled',
-        'noalbsCommandsList', 'autoSwitchPollInterval', 'bitrateUpdateInterval',
-        'autoSwitchEnabled', 'twitchAlertsEnabled', 'kickAlertsEnabled',
-        'twitchUseCustomBot', 'twitchUsername', 'kickChannelName', 'twitchBroadcasterId',
-        'showWeatherOnCommand', 'showTimeOnCommand',
-        'clipChatAlertEnabled', 'picChatAlertEnabled'
       ];
       const updateKeys = Object.keys(updates);
-      const isOverlayAllowedUpdate = updateKeys.length > 0 && updateKeys.every(k => allowedKeys.includes(k));
-      
+      const isOverlayAllowedUpdate =
+        updateKeys.length > 0 && updateKeys.every((k) => allowedOverlayKeys.includes(k));
+
       if (!isOverlayAllowedUpdate) {
-        OverlayLogger.warn('Unauthenticated access attempt to save non-overlay settings', updateKeys);
-        return new NextResponse('Unauthorized', { status: 401 });
+        OverlayLogger.warn('Overlay-scoped token attempted to save admin-only settings', updateKeys);
+        return new NextResponse('Forbidden', { status: 403 });
       }
     } catch {
       return new NextResponse('Unauthorized', { status: 401 });
     }
   }
-  
+
   return handlePOST(request);
 } 

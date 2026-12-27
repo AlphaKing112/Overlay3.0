@@ -1,4 +1,5 @@
 import { Metadata, Viewport } from 'next';
+import OverlayAuthBootstrap from '@/components/OverlayAuthBootstrap';
 
 export const metadata: Metadata = {
   title: 'Low Bitrate & Scene Switcher | Overlay 3.0',
@@ -17,6 +18,11 @@ export default function LowBitrateLayout({
 }: {
   children: React.ReactNode;
 }) {
-  return <>{children}</>;
+  return (
+    <>
+      <OverlayAuthBootstrap />
+      {children}
+    </>
+  );
 }
 

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import OBSWebSocket from 'obs-websocket-js';
+import { verifyAdminOrOverlayAuth } from '@/lib/api-auth';
 import { fetchBitrateStats } from '@/utils/api-utils';
 
 export const dynamic = 'force-dynamic';
@@ -29,6 +30,10 @@ const state = g.autoSwitchData;
 
 export async function POST(request: Request) {
   try {
+    const role = await verifyAdminOrOverlayAuth(request);
+    if (!role) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
     const { action, settings } = await request.json();
 
     if (process.env.VERCEL) {
@@ -65,7 +70,11 @@ export async function POST(request: Request) {
   }
 }
 
-export async function GET() {
+export async function GET(request: Request) {
+  const role = await verifyAdminOrOverlayAuth(request);
+  if (!role) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
   return NextResponse.json({
     isActive: state.isActive,
     obsStatus: state.obsStatus,

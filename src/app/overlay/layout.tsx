@@ -1,4 +1,5 @@
 import { Metadata } from 'next';
+import OverlayAuthBootstrap from '@/components/OverlayAuthBootstrap';
 
 // Cache headers are set via next.config.ts headers() function
 // This layout ensures the overlay page structure is correct
@@ -11,6 +12,11 @@ export default function OverlayLayout({
 }: {
   children: React.ReactNode;
 }) {
-  return <>{children}</>;
+  return (
+    <>
+      <OverlayAuthBootstrap />
+      {children}
+    </>
+  );
 }
 

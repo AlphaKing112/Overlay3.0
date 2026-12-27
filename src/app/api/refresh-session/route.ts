@@ -1,41 +1,46 @@
 import { NextResponse } from 'next/server';
-import { verifyAuth } from '@/lib/api-auth';
+import { createSessionToken, verifyAuth } from '@/lib/api-auth';
 
 export async function POST(): Promise<NextResponse> {
   try {
-    // Check if user is already authenticated
     const isAuthenticated = await verifyAuth();
-    
+
     if (!isAuthenticated) {
-      return NextResponse.json({ 
-        success: false, 
-        error: 'Not authenticated' 
-      }, { status: 401 });
+      return NextResponse.json(
+        { success: false, error: 'Not authenticated' },
+        { status: 401 }
+      );
     }
-    
-    // Refresh the authentication cookie
-    const maxAge = 60 * 60 * 24 * 30; // 30 days for both dev and production
-      
-    const response = NextResponse.json({ 
-      success: true, 
-      message: 'Session refreshed successfully' 
+
+    const maxAge = 60 * 60 * 24 * 30; // 30 days
+    const token = await createSessionToken(maxAge);
+    if (!token) {
+      return NextResponse.json(
+        { success: false, error: 'Server configuration error' },
+        { status: 500 }
+      );
+    }
+
+    const response = NextResponse.json({
+      success: true,
+      message: 'Session refreshed successfully',
     });
-    
-    response.cookies.set('auth-token', 'authenticated', {
+
+    response.cookies.set('auth-token', token, {
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',
       sameSite: 'lax',
-      maxAge: maxAge,
+      path: '/',
+      maxAge,
     });
-    
+
     console.log('🔄 Session refresh successful');
     return response;
-    
   } catch (error) {
     console.error('Session refresh error:', error);
-    return NextResponse.json({ 
-      success: false, 
-      error: 'Failed to refresh session' 
-    }, { status: 500 });
+    return NextResponse.json(
+      { success: false, error: 'Failed to refresh session' },
+      { status: 500 }
+    );
   }
 }
