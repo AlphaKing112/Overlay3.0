@@ -472,6 +472,383 @@ export async function updateYoutubeBroadcastTitle(
   return { success: false, error: 'Failed to update YouTube broadcast snippet.' };
 }
 
+export interface YoutubeBroadcastUpdateResult {
+  success: boolean;
+  updated?: boolean;
+  quotaSkipped?: boolean;
+  noBroadcast?: boolean;
+  broadcastId?: string;
+  title?: string;
+  lifeCycleStatus?: string;
+  privacyStatus?: 'public' | 'unlisted' | 'private';
+  latencyPreference?: 'normal' | 'low' | 'ultraLow';
+  updatedFields?: string[];
+  skippedFields?: string[];
+  message?: string;
+  error?: string;
+}
+
+const PRIVACY_LABELS: Record<'public' | 'unlisted' | 'private', string> = {
+  public: 'Public',
+  unlisted: 'Unlisted',
+  private: 'Private',
+};
+
+const LATENCY_LABELS: Record<'normal' | 'low' | 'ultraLow', string> = {
+  normal: 'Normal latency',
+  low: 'Low latency',
+  ultraLow: 'Ultra-low latency',
+};
+
+/**
+ * Update privacy, description, and/or latency on an existing upcoming (scheduled) or active (live)
+ * YouTube broadcast. Latency can only be updated on upcoming (ready/created) broadcasts.
+ */
+export async function updateExistingYoutubeBroadcastSettings(
+  accessToken: string,
+  options: {
+    privacyStatus?: 'public' | 'unlisted' | 'private';
+    description?: string;
+    latencyPreference?: 'normal' | 'low' | 'ultraLow';
+    preferredBroadcastId?: string;
+  }
+): Promise<YoutubeBroadcastUpdateResult> {
+  const { broadcast: found, error: lookupError } = await findActiveOrUpcomingYoutubeBroadcast(accessToken);
+  if (lookupError) {
+    return { success: false, error: lookupError };
+  }
+
+  let broadcast = found;
+  if (!broadcast && options.preferredBroadcastId) {
+    const directRes = await fetch(
+      `https://www.googleapis.com/youtube/v3/liveBroadcasts?part=id,snippet,status,contentDetails&id=${encodeURIComponent(options.preferredBroadcastId)}`,
+      {
+        headers: { Authorization: `Bearer ${accessToken}` },
+        cache: 'no-store',
+      }
+    );
+    if (directRes.ok) {
+      const directData = await directRes.json().catch(() => null);
+      const item = Array.isArray(directData?.items) ? (directData.items[0] as YoutubeBroadcastItem | undefined) : undefined;
+      const life = item?.status?.lifeCycleStatus || '';
+      if (item?.id && life in BROADCAST_PRIORITY) {
+        broadcast = item;
+      }
+    }
+  }
+
+  if (!broadcast) {
+    return {
+      success: true,
+      updated: false,
+      noBroadcast: true,
+      message: 'Saved for next scheduled stream (no upcoming or live YouTube broadcast exists right now).',
+    };
+  }
+
+  const life = broadcast.status?.lifeCycleStatus || 'ready';
+  const isScheduledOnly = life === 'ready' || life === 'created';
+  const broadcastLabel = isScheduledOnly ? 'scheduled YouTube stream' : 'live YouTube stream';
+  const updatedFields: string[] = [];
+  const skippedFields: string[] = [];
+  let effectivePrivacy = broadcast.status?.privacyStatus as 'public' | 'unlisted' | 'private' | undefined;
+  let effectiveLatency: 'normal' | 'low' | 'ultraLow' | undefined;
+
+  const wantsPrivacy = options.privacyStatus !== undefined;
+  const wantsDescription = options.description !== undefined;
+  const wantsLatency = options.latencyPreference !== undefined;
+  const safeDescription = wantsDescription ? sanitizeYoutubeDescription(options.description || '') : undefined;
+
+  // 1. Update privacy and/or description via videos.update (preserves title, category, tags, etc.)
+  if (wantsPrivacy || wantsDescription) {
+    const videoGetRes = await fetch(
+      `https://www.googleapis.com/youtube/v3/videos?part=id,snippet,status&id=${encodeURIComponent(broadcast.id)}`,
+      {
+        headers: { Authorization: `Bearer ${accessToken}` },
+        cache: 'no-store',
+      }
+    );
+
+    const videoJson = videoGetRes.ok ? await videoGetRes.json().catch(() => null) : null;
+    const videoItem = Array.isArray(videoJson?.items) ? videoJson.items[0] : null;
+    const existingSnippet = (videoItem?.snippet || {}) as Record<string, unknown>;
+    const existingStatus = (videoItem?.status || {}) as Record<string, unknown>;
+
+    const currentPrivacy =
+      typeof existingStatus.privacyStatus === 'string'
+        ? existingStatus.privacyStatus
+        : broadcast.status?.privacyStatus;
+    const currentDescription = sanitizeYoutubeDescription(
+      typeof existingSnippet.description === 'string' ? existingSnippet.description : ''
+    );
+
+    const privacyNeedsUpdate = wantsPrivacy && currentPrivacy !== options.privacyStatus;
+    const descriptionNeedsUpdate = wantsDescription && currentDescription !== safeDescription;
+
+    if (privacyNeedsUpdate || descriptionNeedsUpdate) {
+      let videoUpdateSucceeded = false;
+
+      if (videoItem) {
+        const parts: string[] = [];
+        const payload: Record<string, unknown> = { id: broadcast.id };
+
+        if (descriptionNeedsUpdate) {
+          parts.push('snippet');
+          const nextSnippet: Record<string, unknown> = {
+            title:
+              (typeof existingSnippet.title === 'string' && existingSnippet.title.trim()) ||
+              broadcast.snippet?.title ||
+              'YouTube Live Stream',
+            categoryId:
+              typeof existingSnippet.categoryId === 'string' && existingSnippet.categoryId
+                ? existingSnippet.categoryId
+                : '20',
+            description: safeDescription || '',
+          };
+          if (Array.isArray(existingSnippet.tags)) nextSnippet.tags = existingSnippet.tags;
+          if (typeof existingSnippet.defaultLanguage === 'string' && existingSnippet.defaultLanguage) {
+            nextSnippet.defaultLanguage = existingSnippet.defaultLanguage;
+          }
+          if (typeof existingSnippet.defaultAudioLanguage === 'string' && existingSnippet.defaultAudioLanguage) {
+            nextSnippet.defaultAudioLanguage = existingSnippet.defaultAudioLanguage;
+          }
+          payload.snippet = nextSnippet;
+        }
+
+        if (privacyNeedsUpdate) {
+          parts.push('status');
+          const nextStatus: Record<string, unknown> = {
+            privacyStatus: options.privacyStatus,
+          };
+          if (typeof existingStatus.embeddable === 'boolean') nextStatus.embeddable = existingStatus.embeddable;
+          if (typeof existingStatus.license === 'string') nextStatus.license = existingStatus.license;
+          if (typeof existingStatus.publicStatsViewable === 'boolean') {
+            nextStatus.publicStatsViewable = existingStatus.publicStatsViewable;
+          }
+          if (typeof existingStatus.selfDeclaredMadeForKids === 'boolean') {
+            nextStatus.selfDeclaredMadeForKids = existingStatus.selfDeclaredMadeForKids;
+          }
+          payload.status = nextStatus;
+        }
+
+        const videoUpdateRes = await fetch(
+          `https://www.googleapis.com/youtube/v3/videos?part=${encodeURIComponent(parts.join(','))}`,
+          {
+            method: 'PUT',
+            headers: {
+              Authorization: `Bearer ${accessToken}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify(payload),
+            cache: 'no-store',
+          }
+        );
+
+        if (videoUpdateRes.ok) {
+          videoUpdateSucceeded = true;
+          if (privacyNeedsUpdate && options.privacyStatus) {
+            effectivePrivacy = options.privacyStatus;
+            updatedFields.push(`privacy → ${PRIVACY_LABELS[options.privacyStatus]}`);
+          }
+          if (descriptionNeedsUpdate) {
+            updatedFields.push('description');
+          }
+        } else {
+          const errBody = await videoUpdateRes.json().catch(() => ({} as Record<string, unknown>));
+          const msg = (errBody as { error?: { message?: string } })?.error?.message || `HTTP ${videoUpdateRes.status}`;
+          OverlayLogger.warn('[YouTubeUpdate] videos.update failed, attempting liveBroadcasts.update fallback:', msg);
+        }
+      }
+
+      // Fallback to liveBroadcasts.update if videos.update did not succeed
+      if (!videoUpdateSucceeded) {
+        if (privacyNeedsUpdate && options.privacyStatus) {
+          const lbStatusRes = await fetch(
+            'https://www.googleapis.com/youtube/v3/liveBroadcasts?part=status',
+            {
+              method: 'PUT',
+              headers: {
+                Authorization: `Bearer ${accessToken}`,
+                'Content-Type': 'application/json',
+              },
+              body: JSON.stringify({
+                id: broadcast.id,
+                status: {
+                  privacyStatus: options.privacyStatus,
+                  ...(typeof existingStatus.selfDeclaredMadeForKids === 'boolean'
+                    ? { selfDeclaredMadeForKids: existingStatus.selfDeclaredMadeForKids }
+                    : {}),
+                },
+              }),
+              cache: 'no-store',
+            }
+          );
+          if (!lbStatusRes.ok) {
+            const errBody = await lbStatusRes.json().catch(() => ({} as Record<string, unknown>));
+            const msg = (errBody as { error?: { message?: string } })?.error?.message || `HTTP ${lbStatusRes.status}`;
+            return { success: false, broadcastId: broadcast.id, lifeCycleStatus: life, error: `Could not update YouTube privacy: ${msg}` };
+          }
+          effectivePrivacy = options.privacyStatus;
+          updatedFields.push(`privacy → ${PRIVACY_LABELS[options.privacyStatus]}`);
+        }
+
+        if (descriptionNeedsUpdate) {
+          if (!broadcast.snippet?.scheduledStartTime) {
+            return {
+              success: false,
+              broadcastId: broadcast.id,
+              lifeCycleStatus: life,
+              error: 'Could not update YouTube description on this broadcast.',
+            };
+          }
+          const lbSnippetRes = await fetch(
+            'https://www.googleapis.com/youtube/v3/liveBroadcasts?part=snippet',
+            {
+              method: 'PUT',
+              headers: {
+                Authorization: `Bearer ${accessToken}`,
+                'Content-Type': 'application/json',
+              },
+              body: JSON.stringify({
+                id: broadcast.id,
+                snippet: {
+                  title: broadcast.snippet?.title || 'YouTube Live Stream',
+                  description: safeDescription || '',
+                  scheduledStartTime: broadcast.snippet.scheduledStartTime,
+                },
+              }),
+              cache: 'no-store',
+            }
+          );
+          if (!lbSnippetRes.ok) {
+            const errBody = await lbSnippetRes.json().catch(() => ({} as Record<string, unknown>));
+            const msg = (errBody as { error?: { message?: string } })?.error?.message || `HTTP ${lbSnippetRes.status}`;
+            return { success: false, broadcastId: broadcast.id, lifeCycleStatus: life, error: `Could not update YouTube description: ${msg}` };
+          }
+          updatedFields.push('description');
+        }
+      }
+    }
+  }
+
+  // 2. Update latencyPreference on upcoming (scheduled) broadcasts only
+  if (wantsLatency && options.latencyPreference) {
+    if (!isScheduledOnly) {
+      skippedFields.push('latency (YouTube locks latency once a stream is live — saved for next schedule)');
+    } else {
+      const lbGetRes = await fetch(
+        `https://www.googleapis.com/youtube/v3/liveBroadcasts?part=id,contentDetails&id=${encodeURIComponent(broadcast.id)}`,
+        {
+          headers: { Authorization: `Bearer ${accessToken}` },
+          cache: 'no-store',
+        }
+      );
+      if (lbGetRes.ok) {
+        const lbJson = await lbGetRes.json().catch(() => null);
+        const existingCd = (Array.isArray(lbJson?.items) ? lbJson.items[0]?.contentDetails : null) as Record<string, unknown> | null;
+        if (existingCd?.latencyPreference === options.latencyPreference) {
+          effectiveLatency = options.latencyPreference;
+        } else {
+          const nextCd: Record<string, unknown> = {
+            latencyPreference: options.latencyPreference,
+            enableAutoStart: typeof existingCd?.enableAutoStart === 'boolean' ? existingCd.enableAutoStart : true,
+            enableAutoStop: typeof existingCd?.enableAutoStop === 'boolean' ? existingCd.enableAutoStop : true,
+            enableDvr: typeof existingCd?.enableDvr === 'boolean' ? existingCd.enableDvr : true,
+          };
+          if (typeof existingCd?.enableEmbed === 'boolean') nextCd.enableEmbed = existingCd.enableEmbed;
+          if (typeof existingCd?.enableContentEncryption === 'boolean') {
+            nextCd.enableContentEncryption = existingCd.enableContentEncryption;
+          }
+          if (typeof existingCd?.recordFromStart === 'boolean') nextCd.recordFromStart = existingCd.recordFromStart;
+          if (typeof existingCd?.startWithSlate === 'boolean') nextCd.startWithSlate = existingCd.startWithSlate;
+          if (typeof existingCd?.closedCaptionsType === 'string') {
+            nextCd.closedCaptionsType = existingCd.closedCaptionsType;
+          }
+          const existingMonitor = existingCd?.monitorStream as Record<string, unknown> | undefined;
+          const monitorEnabled = Boolean(existingMonitor?.enableMonitorStream);
+          nextCd.monitorStream = {
+            enableMonitorStream: monitorEnabled,
+            ...(monitorEnabled && typeof existingMonitor?.broadcastStreamDelayMs === 'number'
+              ? { broadcastStreamDelayMs: existingMonitor.broadcastStreamDelayMs }
+              : {}),
+          };
+
+          const lbUpdateRes = await fetch(
+            'https://www.googleapis.com/youtube/v3/liveBroadcasts?part=contentDetails',
+            {
+              method: 'PUT',
+              headers: {
+                Authorization: `Bearer ${accessToken}`,
+                'Content-Type': 'application/json',
+              },
+              body: JSON.stringify({
+                id: broadcast.id,
+                contentDetails: nextCd,
+              }),
+              cache: 'no-store',
+            }
+          );
+
+          if (lbUpdateRes.ok) {
+            effectiveLatency = options.latencyPreference;
+            updatedFields.push(`latency → ${LATENCY_LABELS[options.latencyPreference]}`);
+          } else {
+            const errBody = await lbUpdateRes.json().catch(() => ({} as Record<string, unknown>));
+            const msg = (errBody as { error?: { message?: string } })?.error?.message || `HTTP ${lbUpdateRes.status}`;
+            if (!wantsPrivacy && !wantsDescription) {
+              return {
+                success: false,
+                broadcastId: broadcast.id,
+                lifeCycleStatus: life,
+                error: `Could not update YouTube latency: ${msg}`,
+              };
+            }
+            skippedFields.push(`latency (${msg})`);
+          }
+        }
+      }
+    }
+  }
+
+  if (updatedFields.length > 0) {
+    invalidateYoutubeLiveDetectorCache();
+    if (
+      typeof globalThis !== 'undefined' &&
+      globalThis.__recentYoutubeScheduledBroadcast?.result.broadcastId === broadcast.id &&
+      effectivePrivacy
+    ) {
+      globalThis.__recentYoutubeScheduledBroadcast.result.privacyStatus = effectivePrivacy;
+    }
+  }
+
+  const icon = wantsPrivacy && !wantsDescription && !wantsLatency
+    ? '🔒'
+    : wantsLatency && !wantsPrivacy && !wantsDescription
+    ? '⚡'
+    : '📝';
+
+  const message =
+    updatedFields.length > 0
+      ? `${icon} Updated existing ${broadcastLabel}: ${updatedFields.join(', ')}${skippedFields.length > 0 ? ` (${skippedFields.join('; ')})` : ''}`
+      : skippedFields.length > 0
+      ? `ℹ️ Saved for next stream (${skippedFields.join('; ')})`
+      : `✅ Existing ${broadcastLabel} already up to date`;
+
+  return {
+    success: true,
+    updated: updatedFields.length > 0,
+    quotaSkipped: updatedFields.length === 0,
+    broadcastId: broadcast.id,
+    title: broadcast.snippet?.title || '',
+    lifeCycleStatus: life,
+    privacyStatus: effectivePrivacy,
+    latencyPreference: effectiveLatency,
+    updatedFields,
+    skippedFields,
+    message,
+  };
+}
+
 export async function endYoutubeBroadcast(
   accessToken: string
 ): Promise<{

@@ -6,6 +6,7 @@ import {
   deleteScheduledYoutubeBroadcast,
   getValidYoutubeAccessToken,
   resolveFormattedYoutubeScheduleTitle,
+  updateExistingYoutubeBroadcastSettings,
 } from '@/lib/youtube-oauth';
 import { normalizeYoutubeTitleReplacements } from '@/lib/youtube-title-transform';
 import { DEFAULT_OVERLAY_SETTINGS } from '@/types/settings';
@@ -240,6 +241,126 @@ export async function DELETE(request: NextRequest) {
   } catch (err) {
     return NextResponse.json(
       { success: false, error: err instanceof Error ? err.message : 'Unexpected delete schedule error' },
+      { status: 500 }
+    );
+  }
+}
+
+export async function PATCH(request: NextRequest) {
+  try {
+    const isAdmin = await verifyAuth();
+    if (!isAdmin) {
+      return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    }
+
+    const body = await request.json().catch(() => ({} as Record<string, unknown>));
+    const settings = (await loadLatestOverlaySettings()) || { ...DEFAULT_OVERLAY_SETTINGS };
+
+    const privacy =
+      body?.privacyStatus === 'public' ||
+      body?.privacyStatus === 'unlisted' ||
+      body?.privacyStatus === 'private'
+        ? body.privacyStatus
+        : undefined;
+
+    const latency =
+      body?.latencyPreference === 'normal' ||
+      body?.latencyPreference === 'low' ||
+      body?.latencyPreference === 'ultraLow'
+        ? body.latencyPreference
+        : undefined;
+
+    const description =
+      typeof body?.description === 'string'
+        ? body.description.slice(0, 5000)
+        : undefined;
+
+    const preferredBroadcastId =
+      typeof body?.broadcastId === 'string' && body.broadcastId.trim()
+        ? body.broadcastId.trim()
+        : undefined;
+
+    if (privacy === undefined && latency === undefined && description === undefined) {
+      return NextResponse.json(
+        { success: false, error: 'Provide at least one field to update (privacyStatus, latencyPreference, or description).' },
+        { status: 400 }
+      );
+    }
+
+    const settingsPatch: Record<string, unknown> = {
+      ...(privacy !== undefined ? { youtubeSchedulePrivacy: privacy } : {}),
+      ...(latency !== undefined ? { youtubeScheduleLatency: latency } : {}),
+      ...(description !== undefined ? { youtubeScheduleDescription: description } : {}),
+    };
+
+    if (!settings.youtubeConnected) {
+      await patchLatestOverlaySettings(settingsPatch);
+      return NextResponse.json({
+        success: true,
+        updated: false,
+        noBroadcast: true,
+        message: 'Saved for future streams (YouTube account is not connected).',
+      });
+    }
+
+    const tokenResult = await getValidYoutubeAccessToken();
+    if ('error' in tokenResult) {
+      await patchLatestOverlaySettings({
+        ...settingsPatch,
+        ...(tokenResult.invalidGrant ? { youtubeConnected: false } : {}),
+        youtubeLastSyncStatus: `⚠️ ${tokenResult.error}`,
+        youtubeLastSyncedAt: Date.now(),
+      });
+      return NextResponse.json(
+        { success: false, error: tokenResult.error, invalidGrant: Boolean(tokenResult.invalidGrant) },
+        { status: 401 }
+      );
+    }
+
+    const result = await updateExistingYoutubeBroadcastSettings(tokenResult.accessToken, {
+      privacyStatus: privacy,
+      latencyPreference: latency,
+      description,
+      preferredBroadcastId,
+    });
+
+    if (!result.success) {
+      const msg = result.error || 'Could not update existing YouTube broadcast';
+      await patchLatestOverlaySettings({
+        ...settingsPatch,
+        youtubeLastSyncStatus: `❌ ${msg}`,
+        youtubeLastSyncedAt: Date.now(),
+      });
+      return NextResponse.json({ success: false, error: msg }, { status: 502 });
+    }
+
+    await patchLatestOverlaySettings({
+      ...settingsPatch,
+      ...(result.updated
+        ? {
+            youtubeLastSyncStatus: result.message || settings.youtubeLastSyncStatus,
+            youtubeLastSyncedAt: Date.now(),
+          }
+        : {}),
+    });
+
+    return NextResponse.json({
+      success: true,
+      updated: Boolean(result.updated),
+      quotaSkipped: Boolean(result.quotaSkipped),
+      noBroadcast: Boolean(result.noBroadcast),
+      broadcastId: result.broadcastId,
+      title: result.title,
+      lifeCycleStatus: result.lifeCycleStatus,
+      privacyStatus: result.privacyStatus,
+      latencyPreference: result.latencyPreference,
+      updatedFields: result.updatedFields || [],
+      skippedFields: result.skippedFields || [],
+      message: result.message,
+    });
+  } catch (err) {
+    return NextResponse.json(
+      { success: false, error: err instanceof Error ? err.message : 'Unexpected broadcast update error' },
       { status: 500 }
     );
   }

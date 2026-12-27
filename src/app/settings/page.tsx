@@ -34,6 +34,7 @@ export default function SettingsConfigPage() {
   const [ytEndingNow, setYtEndingNow] = useState(false);
   const [ytSchedulingNow, setYtSchedulingNow] = useState(false);
   const [ytDeletingSchedule, setYtDeletingSchedule] = useState(false);
+  const [ytUpdatingBroadcast, setYtUpdatingBroadcast] = useState(false);
   const [ytStreamKeys, setYtStreamKeys] = useState<YoutubeStreamKeyItem[]>([]);
   const [ytLoadingStreams, setYtLoadingStreams] = useState(false);
   const [ytActionFeedback, setYtActionFeedback] = useState<{ success?: boolean; message?: string } | null>(null);
@@ -558,6 +559,76 @@ export default function SettingsConfigPage() {
       });
     } finally {
       setYtDeletingSchedule(false);
+    }
+  };
+
+  const applySettingsToExistingYoutubeBroadcast = async (
+    patch: {
+      privacyStatus?: 'public' | 'unlisted' | 'private';
+      latencyPreference?: 'normal' | 'low' | 'ultraLow';
+      description?: string;
+    },
+    options?: { explicitAction?: boolean }
+  ) => {
+    if (!settings.youtubeConnected) return;
+    // Skip API call when we already know no upcoming or live broadcast exists
+    if (!options?.explicitAction && ytLiveStatus && !ytLiveStatus.broadcastId && ytLiveStatus.lifeCycleStatus === 'offline') {
+      return;
+    }
+
+    setYtUpdatingBroadcast(true);
+    try {
+      const res = await authenticatedFetch('/api/youtube/schedule-next', {
+        method: 'PATCH',
+        body: JSON.stringify({
+          ...patch,
+          broadcastId: ytLiveStatus?.broadcastId || undefined,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success) {
+        if (data.updated) {
+          const nextStatusMsg = data.message || 'Updated existing YouTube stream';
+          setSettings((prev) => {
+            const next = {
+              ...prev,
+              youtubeLastSyncedAt: Date.now(),
+              youtubeLastSyncStatus: nextStatusMsg,
+            };
+            latestMergedSettingsRef.current = next;
+            return next;
+          });
+          setYtLiveStatus((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  privacyStatus: data.privacyStatus || prev.privacyStatus,
+                }
+              : prev
+          );
+          setYtActionFeedback({ success: true, message: nextStatusMsg });
+          setToast({ type: 'saved', message: nextStatusMsg });
+          setTimeout(() => setToast(null), 4000);
+          checkYoutubeLiveStatus(true);
+        } else if (options?.explicitAction || (Array.isArray(data.skippedFields) && data.skippedFields.length > 0)) {
+          const infoMsg = data.message || 'Existing YouTube stream is already up to date.';
+          setYtActionFeedback({ success: true, message: infoMsg });
+          setToast({ type: 'saved', message: infoMsg });
+          setTimeout(() => setToast(null), 3500);
+        }
+      } else {
+        const msg = data.error || 'Could not update existing YouTube stream';
+        setYtActionFeedback({ success: false, message: `❌ ${msg}` });
+        setToast({ type: 'error', message: msg });
+        setTimeout(() => setToast(null), 4500);
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Broadcast update error';
+      setYtActionFeedback({ success: false, message: `❌ ${msg}` });
+      setToast({ type: 'error', message: msg });
+      setTimeout(() => setToast(null), 4500);
+    } finally {
+      setYtUpdatingBroadcast(false);
     }
   };
 
@@ -1981,13 +2052,27 @@ export default function SettingsConfigPage() {
                     </div>
 
                     <div>
-                      <label className="input-label" style={{ fontWeight: 'bold', marginBottom: '4px', fontSize: '0.8em' }}>
-                        🔒 Privacy
-                      </label>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '4px', gap: '6px' }}>
+                        <label className="input-label" style={{ fontWeight: 'bold', margin: 0, fontSize: '0.8em' }}>
+                          🔒 Privacy
+                        </label>
+                        {settings.youtubeConnected && ytLiveStatus?.broadcastId && (
+                          <span style={{ fontSize: '0.68em', color: '#4ade80', fontWeight: 600 }}>
+                            {ytUpdatingBroadcast ? '⏳ Updating YT...' : '⚡ Auto-applies live'}
+                          </span>
+                        )}
+                      </div>
                       <select
                         className="text-input"
                         value={settings.youtubeSchedulePrivacy || 'public'}
-                        onChange={(e) => handleSettingsChange({ youtubeSchedulePrivacy: e.target.value as 'public' | 'unlisted' | 'private' })}
+                        disabled={ytUpdatingBroadcast}
+                        onChange={(e) => {
+                          const nextPrivacy = e.target.value as 'public' | 'unlisted' | 'private';
+                          handleSettingsChange({ youtubeSchedulePrivacy: nextPrivacy });
+                          if (settings.youtubeConnected && (!ytLiveStatus || Boolean(ytLiveStatus.broadcastId))) {
+                            applySettingsToExistingYoutubeBroadcast({ privacyStatus: nextPrivacy });
+                          }
+                        }}
                         style={{ width: '100%' }}
                       >
                         <option value="public">🌐 Public</option>
@@ -1997,13 +2082,34 @@ export default function SettingsConfigPage() {
                     </div>
 
                     <div>
-                      <label className="input-label" style={{ fontWeight: 'bold', marginBottom: '4px', fontSize: '0.8em' }}>
-                        ⚡ Latency
-                      </label>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '4px', gap: '6px' }}>
+                        <label className="input-label" style={{ fontWeight: 'bold', margin: 0, fontSize: '0.8em' }}>
+                          ⚡ Latency
+                        </label>
+                        {settings.youtubeConnected && (ytLiveStatus?.lifeCycleStatus === 'ready' || ytLiveStatus?.lifeCycleStatus === 'created') && (
+                          <span style={{ fontSize: '0.68em', color: '#7dd3fc', fontWeight: 600 }}>
+                            ⚡ Auto-applies
+                          </span>
+                        )}
+                      </div>
                       <select
                         className="text-input"
                         value={settings.youtubeScheduleLatency || 'low'}
-                        onChange={(e) => handleSettingsChange({ youtubeScheduleLatency: e.target.value as 'normal' | 'low' | 'ultraLow' })}
+                        disabled={ytUpdatingBroadcast}
+                        onChange={(e) => {
+                          const nextLatency = e.target.value as 'normal' | 'low' | 'ultraLow';
+                          handleSettingsChange({ youtubeScheduleLatency: nextLatency });
+                          if (settings.youtubeConnected) {
+                            if (!ytLiveStatus || ytLiveStatus.lifeCycleStatus === 'ready' || ytLiveStatus.lifeCycleStatus === 'created') {
+                              applySettingsToExistingYoutubeBroadcast({ latencyPreference: nextLatency });
+                            } else if (ytLiveStatus.isLive || ytLiveStatus.isStartingOrTesting) {
+                              setYtActionFeedback({
+                                success: true,
+                                message: 'ℹ️ Latency saved for your next scheduled stream (YouTube locks latency once a stream is live).',
+                              });
+                            }
+                          }
+                        }}
                         style={{ width: '100%' }}
                       >
                         <option value="low">⚡ Low latency</option>
@@ -2014,13 +2120,32 @@ export default function SettingsConfigPage() {
                   </div>
 
                   <div>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '4px', gap: '8px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '4px', gap: '8px', flexWrap: 'wrap' }}>
                       <label className="input-label" style={{ fontWeight: 'bold', margin: 0, fontSize: '0.8em' }}>
                         📝 Saved Description for Scheduled Streams
                       </label>
-                      <span style={{ fontSize: '0.73em', opacity: 0.6 }}>
-                        {(settings.youtubeScheduleDescription || '').length}/5000
-                      </span>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        {settings.youtubeConnected && ytLiveStatus?.broadcastId && (
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-small"
+                            disabled={ytUpdatingBroadcast}
+                            onClick={() =>
+                              applySettingsToExistingYoutubeBroadcast(
+                                { description: settings.youtubeScheduleDescription || '' },
+                                { explicitAction: true }
+                              )
+                            }
+                            style={{ padding: '2px 8px', fontSize: '0.73em' }}
+                            title="Push this saved description to your current scheduled or live YouTube broadcast right now"
+                          >
+                            {ytUpdatingBroadcast ? '⏳ Applying...' : '↻ Apply to Current YT Stream'}
+                          </button>
+                        )}
+                        <span style={{ fontSize: '0.73em', opacity: 0.6 }}>
+                          {(settings.youtubeScheduleDescription || '').length}/5000
+                        </span>
+                      </div>
                     </div>
                     <textarea
                       className="text-input"
@@ -2038,7 +2163,7 @@ export default function SettingsConfigPage() {
                       }}
                     />
                     <div style={{ fontSize: '0.74em', opacity: 0.65, marginTop: '4px' }}>
-                      Auto-saved and applied whenever a stream is scheduled manually or automatically on end. (&lt; and &gt; characters are stripped for YouTube API compatibility.)
+                      Auto-saved for future schedules. Changing Privacy (and Latency when scheduled) auto-applies to your existing YouTube broadcast; click &ldquo;Apply to Current YT Stream&rdquo; to push description edits right away.
                     </div>
                   </div>
 
@@ -2136,11 +2261,11 @@ export default function SettingsConfigPage() {
                             }}
                           />
                           {ytLiveStatus.isLive
-                            ? `YT LIVE${typeof ytLiveStatus.concurrentViewers === 'number' ? ` • ${ytLiveStatus.concurrentViewers} watching` : ''}`
+                            ? `YT LIVE${ytLiveStatus.privacyStatus ? ` • ${ytLiveStatus.privacyStatus.toUpperCase()}` : ''}${typeof ytLiveStatus.concurrentViewers === 'number' ? ` • ${ytLiveStatus.concurrentViewers} watching` : ''}`
                             : ytLiveStatus.isStartingOrTesting
-                            ? 'YT TESTING'
+                            ? `YT TESTING${ytLiveStatus.privacyStatus ? ` • ${ytLiveStatus.privacyStatus.toUpperCase()}` : ''}`
                             : isYtScheduledReady
-                            ? 'YT SCHEDULED (READY)'
+                            ? `YT SCHEDULED (READY)${ytLiveStatus.privacyStatus ? ` • ${ytLiveStatus.privacyStatus.toUpperCase()}` : ''}`
                             : 'YT OFFLINE'}
                         </span>
                       )}
