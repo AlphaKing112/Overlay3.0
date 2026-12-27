@@ -31,13 +31,22 @@ export async function POST(request: NextRequest) {
         body?.titleCaseMode === 'as_is')
         ? body.titleCaseMode
         : null;
+    const bodyStripMentionsAndCommands =
+      isAdmin && typeof body?.stripMentionsAndCommands === 'boolean'
+        ? body.stripMentionsAndCommands
+        : null;
 
     const settings = (await loadLatestOverlaySettings()) || { ...DEFAULT_OVERLAY_SETTINGS };
     const replacementRules = bodyReplacements ?? settings.youtubeTitleReplacements;
     const titleCaseMode = bodyCaseMode ?? settings.youtubeTitleCaseMode ?? 'title_case';
+    const stripMentionsAndCommands =
+      bodyStripMentionsAndCommands ?? settings.youtubeStripMentionsAndCommands ?? true;
     const replacementPatch = {
       ...(bodyReplacements ? { youtubeTitleReplacements: bodyReplacements } : {}),
       ...(bodyCaseMode ? { youtubeTitleCaseMode: bodyCaseMode } : {}),
+      ...(bodyStripMentionsAndCommands !== null
+        ? { youtubeStripMentionsAndCommands: bodyStripMentionsAndCommands }
+        : {}),
     };
 
     if (!settings.youtubeTitleSyncEnabled && !isAdmin) {
@@ -67,7 +76,9 @@ export async function POST(request: NextRequest) {
       rawTitle = twitchRes.title;
     }
 
-    const sanitizedTitle = formatYoutubeTitleFromTwitch(rawTitle, replacementRules, titleCaseMode);
+    const sanitizedTitle = formatYoutubeTitleFromTwitch(rawTitle, replacementRules, titleCaseMode, {
+      stripMentionsAndCommands,
+    });
     if (!sanitizedTitle) {
       return NextResponse.json(
         { success: false, error: 'YouTube title was empty after applying formatting / word replacements.' },

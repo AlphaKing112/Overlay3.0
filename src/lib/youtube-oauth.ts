@@ -717,7 +717,8 @@ export async function resolveFormattedYoutubeScheduleTitle(
     const formatted = formatYoutubeTitleFromTwitch(
       twitchRes.title,
       settings.youtubeTitleReplacements,
-      settings.youtubeTitleCaseMode ?? 'title_case'
+      settings.youtubeTitleCaseMode ?? 'title_case',
+      { stripMentionsAndCommands: settings.youtubeStripMentionsAndCommands ?? true }
     );
     if (formatted) return formatted;
   }

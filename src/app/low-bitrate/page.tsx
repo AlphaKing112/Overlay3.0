@@ -446,6 +446,7 @@ function LowBitrateContent() {
           force: true,
           replacements: settings.youtubeTitleReplacements || [],
           titleCaseMode: settings.youtubeTitleCaseMode || 'title_case',
+          stripMentionsAndCommands: settings.youtubeStripMentionsAndCommands ?? true,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -529,6 +530,7 @@ function LowBitrateContent() {
         body: JSON.stringify({
           replacements: settings.youtubeTitleReplacements || [],
           titleCaseMode: settings.youtubeTitleCaseMode || 'title_case',
+          stripMentionsAndCommands: settings.youtubeStripMentionsAndCommands ?? true,
           privacyStatus: settings.youtubeSchedulePrivacy || 'public',
           latencyPreference: settings.youtubeScheduleLatency || 'low',
           streamId: settings.youtubeScheduleStreamId || undefined,

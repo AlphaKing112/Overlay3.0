@@ -395,6 +395,7 @@ export default function SettingsConfigPage() {
           force: true,
           replacements: settings.youtubeTitleReplacements || [],
           titleCaseMode: settings.youtubeTitleCaseMode || 'title_case',
+          stripMentionsAndCommands: settings.youtubeStripMentionsAndCommands ?? true,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -482,6 +483,7 @@ export default function SettingsConfigPage() {
         body: JSON.stringify({
           replacements: settings.youtubeTitleReplacements || [],
           titleCaseMode: settings.youtubeTitleCaseMode || 'title_case',
+          stripMentionsAndCommands: settings.youtubeStripMentionsAndCommands ?? true,
           privacyStatus: settings.youtubeSchedulePrivacy || 'public',
           latencyPreference: settings.youtubeScheduleLatency || 'low',
           streamId: settings.youtubeScheduleStreamId || undefined,
@@ -1777,7 +1779,7 @@ export default function SettingsConfigPage() {
                         🔤 YouTube Title Casing
                       </div>
                       <div style={{ fontSize: '0.74em', opacity: 0.7, marginTop: '2px' }}>
-                        Convert ALL CAPS Twitch titles to clean Title Case on YouTube (keeps acronyms like NYC, 7TV, @mentions, !commands &amp; your custom replacement casing).
+                        Convert ALL CAPS Twitch titles to clean Title Case on YouTube (keeps acronyms like NYC, 7TV &amp; your custom replacement casing).
                       </div>
                     </div>
                     <select
@@ -1796,6 +1798,43 @@ export default function SettingsConfigPage() {
                     </select>
                   </div>
 
+                  {/* Strip @mentions & !commands Toggle */}
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      flexWrap: 'wrap',
+                      gap: '10px',
+                      padding: '10px 12px',
+                      borderRadius: '8px',
+                      background: 'rgba(0, 0, 0, 0.22)',
+                      border: `1px solid ${(settings.youtubeStripMentionsAndCommands ?? true) ? 'rgba(34, 197, 94, 0.3)' : 'rgba(255, 255, 255, 0.08)'}`,
+                    }}
+                  >
+                    <div style={{ flex: '1 1 220px' }}>
+                      <div style={{ fontWeight: 700, fontSize: '0.84em', color: '#f8fafc', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                        <span>🧹 Hide @mentions &amp; !commands on YouTube</span>
+                        <span style={{ fontSize: '0.8em', fontWeight: 700, color: (settings.youtubeStripMentionsAndCommands ?? true) ? '#4ade80' : '#94a3b8' }}>
+                          {(settings.youtubeStripMentionsAndCommands ?? true) ? 'ENABLED' : 'OFF'}
+                        </span>
+                      </div>
+                      <div style={{ fontSize: '0.74em', opacity: 0.7, marginTop: '2px' }}>
+                        Automatically remove Twitch @tags (like <code>@Lazesk</code>) and chat commands (like <code>!clip</code>, <code>!discord</code>) from your YouTube title.
+                      </div>
+                    </div>
+                    <label className="toggle-switch" title="Remove @mentions and !commands from YouTube titles">
+                      <input
+                        type="checkbox"
+                        checked={settings.youtubeStripMentionsAndCommands ?? true}
+                        onChange={(e) =>
+                          handleSettingsChange({ youtubeStripMentionsAndCommands: e.target.checked })
+                        }
+                      />
+                      <span className="toggle-slider"></span>
+                    </label>
+                  </div>
+
                   {/* Live Title Preview */}
                   {(() => {
                     const sampleInput =
@@ -1805,7 +1844,8 @@ export default function SettingsConfigPage() {
                     const transformed = formatYoutubeTitleFromTwitch(
                       sampleInput,
                       settings.youtubeTitleReplacements,
-                      settings.youtubeTitleCaseMode || 'title_case'
+                      settings.youtubeTitleCaseMode || 'title_case',
+                      { stripMentionsAndCommands: settings.youtubeStripMentionsAndCommands ?? true }
                     );
                     const changed = transformed !== sanitizeYoutubeTitle(sampleInput);
 

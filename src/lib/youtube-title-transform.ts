@@ -43,7 +43,7 @@ export function applyYoutubeTitleCase(
   // Find last token index containing at least one letter so last word is capitalized in Title Case
   let lastWordTokenIdx = -1;
   for (let i = tokens.length - 1; i >= 0; i--) {
-    if (/\p{L}/u.test(tokens[i]) && !/^[@!#]/.test(tokens[i]) && !/^https?:\/\//i.test(tokens[i])) {
+    if (/\p{L}/u.test(tokens[i]) && !/^https?:\/\//i.test(tokens[i])) {
       lastWordTokenIdx = i;
       break;
     }
@@ -54,7 +54,7 @@ export function applyYoutubeTitleCase(
   return tokens
     .map((token, idx) => {
       if (!token || /^\s+$/.test(token)) return token;
-      if (/^[@!#]/.test(token) || /^https?:\/\//i.test(token)) {
+      if (/^[@!#]/.test(token) || /^https?:\/\//i.test(token) || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(token)) {
         afterSectionBreak = false;
         return token;
       }
@@ -137,16 +137,78 @@ export function sanitizeYoutubeDescription(rawDescription: string): string {
 }
 
 /**
- * Apply configured title casing (e.g., Title Case) and Twitch -> YouTube word/phrase
- * replacement rules (preserving explicit replacement casing like "LIVE") and sanitize to 100 chars.
+ * Remove Twitch @mentions (e.g. @Lazesk) and !commands (e.g. !clip, !discord)
+ * while leaving regular exclamation marks (e.g. "HYPE!") and email addresses untouched.
+ * Also cleans up empty brackets and dangling separators left behind by stripped tokens.
+ */
+export function stripYoutubeMentionsAndCommands(
+  rawTitle: string,
+  preservedTokens?: Set<string>
+): string {
+  const text = String(rawTitle || '');
+  if (!text.trim()) return text;
+
+  let strippedAny = false;
+  // Avoid regex lookbehind for older iOS Safari compatibility
+  const tokenPattern = /(^|[^\p{L}\p{N}_])([@!][\p{L}\p{N}_]+(?:[._-][\p{L}\p{N}_]+)*)/gu;
+  let result = text.replace(tokenPattern, (fullMatch, leading: string, token: string) => {
+    if (preservedTokens && preservedTokens.has(token.toLowerCase())) {
+      return fullMatch;
+    }
+    strippedAny = true;
+    return leading;
+  });
+
+  if (!strippedAny) return text;
+
+  // Clean up empty wrappers left behind by stripped tokens, e.g. "(!clip)" or "[@Lazesk]"
+  result = result.replace(/\(\s*\)|\[\s*\]|\{\s*\}/g, ' ');
+  // Normalize whitespace
+  result = result.replace(/\s+/g, ' ').trim();
+  // Collapse adjacent commas left behind by stripping comma-separated tags/commands
+  result = result.replace(/,\s*,+/g, ',');
+  // Collapse repeated space-delimited separators (e.g. "NYC IRL | | Washington" -> "NYC IRL | Washington")
+  result = result.replace(/(^|\s)([-–—|•·/,])(?:\s+[-–—|•·/,])+(?=\s|$)/g, '$1$2');
+  // Trim leading/trailing orphaned separators left at start/end of title
+  result = result.replace(/^\s*(?:[-–—|•·,:]+|\/(?=\s|$))\s*/g, '');
+  result = result.replace(/\s*(?:[-–—|•·,:]+|\s+\/)\s*$/g, '');
+  result = result.replace(/\s+/g, ' ').trim();
+
+  return result;
+}
+
+/**
+ * Apply optional @mention / !command stripping, configured title casing (e.g., Title Case),
+ * and Twitch -> YouTube word/phrase replacement rules (preserving explicit replacement casing
+ * like "LIVE"), then sanitize to 100 chars.
  */
 export function formatYoutubeTitleFromTwitch(
   rawTwitchTitle: string,
   rules?: YoutubeTitleReplacementRule[],
-  caseMode: YoutubeTitleCaseMode = 'title_case'
+  caseMode: YoutubeTitleCaseMode = 'title_case',
+  options?: { stripMentionsAndCommands?: boolean }
 ): string {
   let current = String(rawTwitchTitle || '');
   if (!current.trim()) return '';
+
+  // Strip @mentions and !commands BEFORE Title Case so capitalization and segment breaks stay clean.
+  // Keep any @/! token that has an explicit non-empty custom replacement rule configured.
+  if (options?.stripMentionsAndCommands) {
+    const preservedRuleTokens = new Set(
+      (Array.isArray(rules) ? rules : [])
+        .filter(
+          (r) =>
+            r &&
+            typeof r.find === 'string' &&
+            typeof r.replaceWith === 'string' &&
+            r.replaceWith.trim().length > 0
+        )
+        .map((r) => r.find.trim().toLowerCase())
+        .filter((f) => f.startsWith('@') || f.startsWith('!'))
+    );
+    current = stripYoutubeMentionsAndCommands(current, preservedRuleTokens);
+    if (!current.trim()) return '';
+  }
 
   // Apply title casing BEFORE replacements so explicit casing in user replacement rules (e.g. IRL -> LIVE) is preserved
   current = applyYoutubeTitleCase(current, caseMode);

@@ -725,6 +725,10 @@ export function validateAndSanitizeSettings(input: unknown): OverlaySettings {
       cleanSettings.youtubeTitleCaseMode === 'as_is'
         ? cleanSettings.youtubeTitleCaseMode
         : DEFAULT_OVERLAY_SETTINGS.youtubeTitleCaseMode,
+    youtubeStripMentionsAndCommands:
+      typeof cleanSettings.youtubeStripMentionsAndCommands === 'boolean'
+        ? cleanSettings.youtubeStripMentionsAndCommands
+        : DEFAULT_OVERLAY_SETTINGS.youtubeStripMentionsAndCommands,
     youtubeAutoScheduleOnEnd: typeof cleanSettings.youtubeAutoScheduleOnEnd === 'boolean' ? cleanSettings.youtubeAutoScheduleOnEnd : DEFAULT_OVERLAY_SETTINGS.youtubeAutoScheduleOnEnd,
     youtubeSchedulePrivacy:
       cleanSettings.youtubeSchedulePrivacy === 'public' ||

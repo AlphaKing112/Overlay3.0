@@ -383,6 +383,7 @@ export interface OverlaySettings {
   youtubeLastSyncStatus?: string;
   youtubeTitleReplacements?: YoutubeTitleReplacementRule[];
   youtubeTitleCaseMode?: YoutubeTitleCaseMode;
+  youtubeStripMentionsAndCommands?: boolean;
   youtubeAutoScheduleOnEnd?: boolean;
   youtubeSchedulePrivacy?: 'public' | 'unlisted' | 'private';
   youtubeScheduleLatency?: 'normal' | 'low' | 'ultraLow';
@@ -740,6 +741,7 @@ export const DEFAULT_OVERLAY_SETTINGS: OverlaySettings = {
   youtubeLastSyncStatus: '',
   youtubeTitleReplacements: [],
   youtubeTitleCaseMode: 'title_case',
+  youtubeStripMentionsAndCommands: true,
   youtubeAutoScheduleOnEnd: false,
   youtubeSchedulePrivacy: 'public',
   youtubeScheduleLatency: 'low',
@@ -1050,6 +1052,7 @@ export const SETTINGS_CONFIG: Record<Exclude<keyof OverlaySettings, 'todos' | 'u
   youtubeLastSyncedAt: 'number',
   youtubeLastSyncStatus: 'string',
   youtubeTitleCaseMode: 'string',
+  youtubeStripMentionsAndCommands: 'boolean',
   youtubeAutoScheduleOnEnd: 'boolean',
   youtubeSchedulePrivacy: 'string',
   youtubeScheduleLatency: 'string',
