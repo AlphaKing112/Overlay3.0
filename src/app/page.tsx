@@ -1797,9 +1797,15 @@ export default function AdminPage() {
 
       if (isActive) {
         const hidden = typeof document !== 'undefined' && document.hidden;
-        const intervalSec = settings.bitrateUpdateInterval && settings.bitrateUpdateInterval >= 2
-          ? (hidden ? Math.max(30, settings.bitrateUpdateInterval * 3) : Math.max(10, settings.bitrateUpdateInterval))
-          : (hidden ? 30 : 10);
+        const isOfflineIdle = consecutiveOfflineCount >= 2;
+        const baseSec = settings.bitrateUpdateInterval && settings.bitrateUpdateInterval >= 2
+          ? Math.max(10, settings.bitrateUpdateInterval)
+          : 10;
+        const intervalSec = hidden
+          ? Math.max(45, baseSec * 4)
+          : isOfflineIdle
+            ? Math.max(30, baseSec * 3)
+            : baseSec;
         timer = setTimeout(pollBitrateAndAutoSwitch, intervalSec * 1000);
       }
     };

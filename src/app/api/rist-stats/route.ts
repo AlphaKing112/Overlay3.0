@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { kv } from '@vercel/kv';
-import { verifyAdminOrOverlayAuth } from '@/lib/api-auth';
+import { verifyAdminOrOverlayAuth, logKVUsage } from '@/lib/api-auth';
 import { OverlayLogger } from '@/lib/logger';
 
 export const dynamic = 'force-dynamic';
@@ -22,11 +22,13 @@ export interface CloudRistTelemetry {
 }
 
 const RIST_KV_KEY = 'rist_telemetry';
-const RIST_STALE_MS = 10000; // 10s without an update means offline (fast BRB switch on dead zone)
-const RIST_KV_WRITE_THROTTLE_MS = 2500;
+const RIST_STALE_MS = 12000; // 12s without an update (~3x steady heartbeat) means offline
+const RIST_KV_WRITE_THROTTLE_MS = 5000; // Write to KV every 5s when steady (instant on connect/disconnect/drop)
+const RIST_RAM_CACHE_LIVE_MS = 3000; // Reuse warm RAM cache for 3s when live
+const RIST_RAM_CACHE_OFFLINE_MS = 5000; // Cache offline/null lookups for 5s to stop idle KV storms
 
 declare global {
-  var __cachedRistTelemetry: CloudRistTelemetry | undefined;
+  var __cachedRistTelemetry: CloudRistTelemetry | null | undefined;
   var __cachedRistTelemetryTime: number | undefined;
   var __lastKvRistWriteTime: number | undefined;
 }
@@ -39,22 +41,30 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
 
   const now = Date.now();
   let data: CloudRistTelemetry | null = null;
+  const cachedData = globalThis.__cachedRistTelemetry;
+  const cachedAt = globalThis.__cachedRistTelemetryTime || 0;
+  const hasCachedEntry = cachedAt > 0;
+  const isCachedLive = Boolean(cachedData && cachedData.connected && now - cachedData.updatedAt <= RIST_STALE_MS);
+  const ramTtl = isCachedLive ? RIST_RAM_CACHE_LIVE_MS : RIST_RAM_CACHE_OFFLINE_MS;
 
-  if (globalThis.__cachedRistTelemetry && now - (globalThis.__cachedRistTelemetryTime || 0) < 1500) {
-    data = globalThis.__cachedRistTelemetry;
+  if (hasCachedEntry && now - cachedAt < ramTtl) {
+    data = cachedData ?? null;
   } else {
     try {
+      logKVUsage('read');
       const kvData = await kv.get<CloudRistTelemetry>(RIST_KV_KEY);
       if (kvData && typeof kvData === 'object') {
         data = kvData;
         globalThis.__cachedRistTelemetry = kvData;
-        globalThis.__cachedRistTelemetryTime = now;
+      } else {
+        // Cache explicit offline null in RAM so idle GET bursts do not hammer Upstash KV
+        data = null;
+        globalThis.__cachedRistTelemetry = null;
       }
+      globalThis.__cachedRistTelemetryTime = now;
     } catch (err) {
       OverlayLogger.warn('KV read failed in rist-stats GET:', err);
-      if (globalThis.__cachedRistTelemetry) {
-        data = globalThis.__cachedRistTelemetry;
-      }
+      data = cachedData ?? null;
     }
   }
 
@@ -170,7 +180,9 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       !prev ||
       prev.connected !== payload.connected ||
       (prev.bitrateKbps > 0) !== (payload.bitrateKbps > 0) ||
-      Math.abs(prev.bitrateKbps - payload.bitrateKbps) >= 350;
+      Math.abs(prev.bitrateKbps - payload.bitrateKbps) >= 350 ||
+      (payload.bitrateKbps > 0 && payload.bitrateKbps <= 1500 && prev.bitrateKbps > 1500) ||
+      (typeof payload.rttMs === 'number' && payload.rttMs >= 1000 && (prev.rttMs ?? 0) < 1000);
 
     globalThis.__cachedRistTelemetry = payload;
     globalThis.__cachedRistTelemetryTime = now;
@@ -179,6 +191,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     if (stateChanged || now - lastWrite >= RIST_KV_WRITE_THROTTLE_MS) {
       globalThis.__lastKvRistWriteTime = now;
       try {
+        logKVUsage('write');
         await kv.set(RIST_KV_KEY, payload, { ex: 60 });
       } catch (kvErr) {
         OverlayLogger.warn('KV write failed in rist-stats POST:', kvErr);

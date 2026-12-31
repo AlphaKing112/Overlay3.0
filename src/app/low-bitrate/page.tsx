@@ -2585,18 +2585,20 @@ function LowBitrateContent() {
       const curSettings = settingsRef.current;
       const curTel = telemetryRef.current;
       const configuredMs = Math.max(3000, Math.min(60000, (Number(curSettings.bitrateUpdateInterval) || 10) * 1000));
-      const activelyMonitoring = Boolean(localObsRef.current) || startingCheckStartRef.current > 0 || Boolean(curSettings.obsAutoSwitchSceneToggle && curTel?.streaming);
+      const isCurrentlyLiveFeed = (currentBitrateRef.current ?? 0) > 0;
+      const activelyMonitoring = Boolean(curTel?.streaming) || startingCheckStartRef.current > 0 || isCurrentlyLiveFeed;
 
-      // Pause background /api/bitrate polling while tab is hidden and this tab isn't actively managing switches
+      // Pause background polling while tab is hidden and not actively streaming
       if (hidden && !activelyMonitoring) {
         return;
       }
 
+      // When completely idle (offline feed & OBS not streaming), stretch to 30s to save KV reads & Vercel calls
       const delay = hidden
         ? 15000
         : activelyMonitoring
         ? Math.min(configuredMs, localObsRef.current ? 4000 : 5000)
-        : configuredMs;
+        : Math.max(configuredMs, 30000);
 
       pollTimer = setTimeout(async () => {
         await pollBitrateAndEvaluate();

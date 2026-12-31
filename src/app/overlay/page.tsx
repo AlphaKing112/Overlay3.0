@@ -5957,10 +5957,18 @@ function OverlayPage() {
     const fetchStats = async (force = false) => {
       if (!isActive || isFetching) return;
       const now = Date.now();
-      // When ingest has been offline >= 3 consecutive checks, back off to 5s (RIST/cloud) or 8s (remote Belabox)
-      const offlineBackoffMs = (!ingestCfg.hasBelabox || ingestCfg.hasRist) ? 5000 : 8000;
-      if (!force && consecutiveBitrateFailuresRef.current >= 3 && now - lastFetchAt < offlineBackoffMs) {
-        return;
+      // Resource & KV optimization:
+      // - When LIVE: poll every 3s for fast low-bitrate alerts & scene switching
+      // - When OFFLINE (>= 3 checks) & OBS is NOT streaming: back off to 30s (saves ~85% KV reads while idle!)
+      // - When OFFLINE & OBS IS streaming (or checking go-live): check every 5s for fast recovery
+      const isObsActivelyStreaming = Boolean(lastLoggedStateRef.current.isStreaming) || startingCheckStartRef.current > 0;
+      if (!force) {
+        if (consecutiveBitrateFailuresRef.current >= 3) {
+          const offlineBackoffMs = isObsActivelyStreaming ? 5000 : 30000;
+          if (now - lastFetchAt < offlineBackoffMs) return;
+        } else if (now - lastFetchAt < 3000) {
+          return;
+        }
       }
       isFetching = true;
       lastFetchAt = now;
