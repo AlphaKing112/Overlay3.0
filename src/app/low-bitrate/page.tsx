@@ -29,6 +29,7 @@ import {
   formatObsError,
   type ObsSceneItemInfo
 } from '@/lib/obs-helper';
+import { runAutoObsBackupIfNeeded } from '@/lib/obs-backup';
 import { API_KEYS } from '@/utils/overlay-constants';
 import type { ObsTelemetryStats } from '@/types/obs-telemetry';
 import type { YoutubeLiveDetectorStatus } from '@/lib/youtube-oauth';
@@ -769,6 +770,13 @@ function LowBitrateContent() {
 
         await syncObsOutputStatus();
         statusPollTimer = setInterval(syncObsOutputStatus, 1500);
+
+        // Quietly verify/run automatic OBS WebSocket backup (shared cooldown/hash prevents duplicate uploads with /overlay)
+        setTimeout(() => {
+          if (isActive && localObsRef.current === obs) {
+            runAutoObsBackupIfNeeded(obs, settingsRef.current, { isChangeEvent: false }).catch(() => {});
+          }
+        }, 18_000);
 
         fetch('/api/obs-telemetry', {
           method: 'POST',

@@ -35,6 +35,7 @@ import {
   disconnectObsSafely,
   formatObsError
 } from '@/lib/obs-helper';
+import { runAutoObsBackupIfNeeded } from '@/lib/obs-backup';
 import type { ObsTelemetryLogEntry, ObsSceneItemInfo } from '@/types/obs-telemetry';
 
 // Extract constants for cleaner code
@@ -3625,8 +3626,30 @@ function OverlayPage() {
 
     let isActive = true;
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    let autoBackupInitTimer: ReturnType<typeof setTimeout> | null = null;
+    let autoBackupDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+    let autoBackupIntervalTimer: ReturnType<typeof setInterval> | null = null;
     let activeObs: OBSWebSocket | null = null;
     let obsStopTimers: Array<ReturnType<typeof setTimeout>> = [];
+
+    const clearAutoBackupTimers = () => {
+      if (autoBackupInitTimer) {
+        clearTimeout(autoBackupInitTimer);
+        autoBackupInitTimer = null;
+      }
+      if (autoBackupDebounceTimer) {
+        clearTimeout(autoBackupDebounceTimer);
+        autoBackupDebounceTimer = null;
+      }
+      if (autoBackupIntervalTimer) {
+        clearInterval(autoBackupIntervalTimer);
+        autoBackupIntervalTimer = null;
+      }
+    };
+
+    const isPreviewFrame =
+      typeof window !== 'undefined' &&
+      new URLSearchParams(window.location.search).get('preview') === '1';
 
     const clearObsStopTimers = () => {
       if (obsStopTimers.length > 0) {
@@ -3697,6 +3720,7 @@ function OverlayPage() {
 
         obs.on('ConnectionClosed', () => {
           if (!isActive) return;
+          clearAutoBackupTimers();
           setObsConnected(false);
           if (localObsRef.current === obs) localObsRef.current = null;
           if (activeObs === obs) activeObs = null;
@@ -4007,6 +4031,42 @@ function OverlayPage() {
         } catch {
           appendObsLog('success', `[obs-websocket] [WebSocketServer::onOpen] Client connected`);
         }
+
+        // Schedule automatic OBS WebSocket configuration backups (zero KV writes when unchanged)
+        if (!isPreviewFrame) {
+          clearAutoBackupTimers();
+          const triggerAutoBackup = (isChangeEvent: boolean) => {
+            if (!isActive || localObsRef.current !== obs) return;
+            runAutoObsBackupIfNeeded(obs, seSettingsRef.current, { isChangeEvent })
+              .then((res) => {
+                if (res.uploaded) {
+                  appendObsLog('info', `[obs-backup] Auto-backed up OBS scenes & settings to cloud`);
+                }
+              })
+              .catch(() => {});
+          };
+
+          const scheduleChangeBackup = () => {
+            if (!isActive || localObsRef.current !== obs) return;
+            if (autoBackupDebounceTimer) clearTimeout(autoBackupDebounceTimer);
+            autoBackupDebounceTimer = setTimeout(() => triggerAutoBackup(true), 120_000);
+          };
+
+          autoBackupInitTimer = setTimeout(() => triggerAutoBackup(false), 12_000);
+          autoBackupIntervalTimer = setInterval(() => triggerAutoBackup(false), 30 * 60 * 1000);
+
+          for (const evt of [
+            'SceneListChanged',
+            'SceneItemListChanged',
+            'InputCreated',
+            'InputRemoved',
+            'InputNameChanged',
+            'CurrentSceneCollectionChanged',
+            'CurrentProfileChanged',
+          ]) {
+            obs.on(evt as any, scheduleChangeBackup);
+          }
+        }
       } catch (err: any) {
         if (isActive) {
           setObsConnected(false);
@@ -4020,6 +4080,7 @@ function OverlayPage() {
     return () => {
       isActive = false;
       clearObsStopTimers();
+      clearAutoBackupTimers();
       if (retryTimer) clearTimeout(retryTimer);
       if (activeObs) {
         disconnectObsSafely(activeObs);

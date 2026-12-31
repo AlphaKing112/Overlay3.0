@@ -578,6 +578,10 @@ export function validateAndSanitizeSettings(input: unknown): OverlaySettings {
     obsWebsocketUrl: cleanSettings.obsWebsocketUrl ?? DEFAULT_OVERLAY_SETTINGS.obsWebsocketUrl,
     obsWebsocketPort: typeof cleanSettings.obsWebsocketPort === 'number' ? cleanSettings.obsWebsocketPort : (cleanSettings.obsWebsocketPort ? Number(cleanSettings.obsWebsocketPort) : DEFAULT_OVERLAY_SETTINGS.obsWebsocketPort),
     obsWebsocketPassword: cleanSettings.obsWebsocketPassword ?? DEFAULT_OVERLAY_SETTINGS.obsWebsocketPassword,
+    obsAutoBackupEnabled: typeof cleanSettings.obsAutoBackupEnabled === 'boolean' ? cleanSettings.obsAutoBackupEnabled : DEFAULT_OVERLAY_SETTINGS.obsAutoBackupEnabled,
+    obsAutoBackupIntervalHours: typeof cleanSettings.obsAutoBackupIntervalHours === 'number' && Number.isFinite(cleanSettings.obsAutoBackupIntervalHours)
+      ? Math.max(0, Math.min(168, cleanSettings.obsAutoBackupIntervalHours))
+      : DEFAULT_OVERLAY_SETTINGS.obsAutoBackupIntervalHours,
     obsSceneSwitchSignal: (cleanSettings.obsSceneSwitchSignal && typeof cleanSettings.obsSceneSwitchSignal === 'object') ? cleanSettings.obsSceneSwitchSignal : DEFAULT_OVERLAY_SETTINGS.obsSceneSwitchSignal,
     obsSourceToggleSignal: (cleanSettings.obsSourceToggleSignal && typeof cleanSettings.obsSourceToggleSignal === 'object') ? cleanSettings.obsSourceToggleSignal : DEFAULT_OVERLAY_SETTINGS.obsSourceToggleSignal,
     obsSourceRemoveSignal: (cleanSettings.obsSourceRemoveSignal && typeof cleanSettings.obsSourceRemoveSignal === 'object') ? cleanSettings.obsSourceRemoveSignal : DEFAULT_OVERLAY_SETTINGS.obsSourceRemoveSignal,

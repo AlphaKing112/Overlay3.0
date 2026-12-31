@@ -264,6 +264,8 @@ export interface OverlaySettings {
   obsWebsocketUrl?: string;
   obsWebsocketPort?: number;
   obsWebsocketPassword?: string;
+  obsAutoBackupEnabled?: boolean;
+  obsAutoBackupIntervalHours?: number;
   obsSceneSwitchSignal?: { sceneName: string; timestamp: number } | null;
   obsSourceToggleSignal?: { sceneName: string; sceneItemId: number; sourceName?: string; enabled: boolean; timestamp: number } | null;
   obsSourceRemoveSignal?: { sceneName: string; sceneItemId: number; sourceName?: string; timestamp: number } | null;
@@ -642,6 +644,8 @@ export const DEFAULT_OVERLAY_SETTINGS: OverlaySettings = {
   obsWebsocketUrl: 'ws://127.0.0.1:4455',
   obsWebsocketPort: 4455,
   obsWebsocketPassword: '',
+  obsAutoBackupEnabled: true,
+  obsAutoBackupIntervalHours: 24,
   obsSceneSwitchSignal: null,
   obsSourceToggleSignal: null,
   obsSourceRemoveSignal: null,
@@ -964,6 +968,8 @@ export const SETTINGS_CONFIG: Record<Exclude<keyof OverlaySettings, 'todos' | 'u
   obsWebsocketUrl: 'string',
   obsWebsocketPort: 'number',
   obsWebsocketPassword: 'string',
+  obsAutoBackupEnabled: 'boolean',
+  obsAutoBackupIntervalHours: 'number',
   obsAutoSwitchSceneToggle: 'boolean',
   obsOfflineSceneName: 'string',
   obsLiveSceneName: 'string',

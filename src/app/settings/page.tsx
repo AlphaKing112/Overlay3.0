@@ -12,6 +12,7 @@ import type { YoutubeLiveDetectorStatus, YoutubeStreamKeyItem } from '@/lib/yout
 import { API_KEYS } from '@/utils/overlay-constants';
 import { AdminShell, CollapsibleSection, type AdminNavCategory, type AdminNavSection } from '@/components/AdminShell';
 import { OverlayPreviewModal } from '@/components/OverlayPreviewModal';
+import { ObsBackupPanel } from '@/components/ObsBackupPanel';
 import '@/styles/admin.css';
 
 export default function SettingsConfigPage() {
@@ -79,6 +80,7 @@ export default function SettingsConfigPage() {
     const all: Record<string, boolean> = {
       timings: true,
       apikeys: true,
+      obsbackup: true,
       youtube: true,
     };
     setCollapsedSections(all);
@@ -89,6 +91,7 @@ export default function SettingsConfigPage() {
     { id: 'all', label: 'All Settings', icon: '✨' },
     { id: 'timings', label: 'Timings', icon: '⏱️' },
     { id: 'keys', label: 'API Keys', icon: '🔑' },
+    { id: 'obsbackup', label: 'OBS Backup', icon: '💾' },
     { id: 'youtube', label: 'YouTube', icon: '📺' },
   ];
 
@@ -105,6 +108,7 @@ export default function SettingsConfigPage() {
   const settingsSections: AdminNavSection[] = [
     { id: 'timings', title: 'Sync & Debounce', icon: '⏱️', category: 'timings', keywords: 'debounce save delay twitch subs sync weather refresh minimap hide delay interval' },
     { id: 'apikeys', title: 'API Keys & Tokens', icon: '🔑', category: 'keys', badgeText: `${configuredKeysCount}/7`, keywords: 'rtirl locationiq openweathermap pulsoid belabox rist bitrate streamelements twitch' },
+    { id: 'obsbackup', title: 'OBS Auto-Backup', icon: '💾', category: 'obsbackup', isActive: settings.obsAutoBackupEnabled !== false, keywords: 'obs backup restore snapshot scenes sources filters browser url websocket export import recovery' },
     { id: 'youtube', title: 'YouTube Live Sync', icon: '📺', category: 'youtube', isActive: Boolean(settings.youtubeTitleSyncEnabled && settings.youtubeConnected), keywords: 'youtube title sync twitch google oauth broadcast live schedule description auto end replace word swap' },
   ];
 
@@ -2666,6 +2670,22 @@ export default function SettingsConfigPage() {
                 </div>
               )}
             </div>
+          </CollapsibleSection>
+
+          {/* Section 4: Automatic OBS Studio WebSocket Backup & Restore */}
+          <CollapsibleSection
+            id="obsbackup"
+            title="OBS Studio Auto-Backup & Restore"
+            icon="💾"
+            hidden={!isSectionVisible('obsbackup')}
+            isCollapsed={isSectionCollapsed('obsbackup')}
+            onToggle={() => toggleSection('obsbackup')}
+          >
+            <ObsBackupPanel
+              settings={settings}
+              onSettingsChange={handleSettingsChange}
+              onToast={(t) => setToast(t)}
+            />
           </CollapsibleSection>
 
         </div>
