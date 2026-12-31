@@ -22,10 +22,12 @@ export interface CloudRistTelemetry {
 }
 
 const RIST_KV_KEY = 'rist_telemetry';
-const RIST_STALE_MS = 12000; // 12s without an update (~3x steady heartbeat) means offline
-const RIST_KV_WRITE_THROTTLE_MS = 5000; // Write to KV every 5s when steady (instant on connect/disconnect/drop)
-const RIST_RAM_CACHE_LIVE_MS = 3000; // Reuse warm RAM cache for 3s when live
+const RIST_STALE_MS = 16000; // 16s without an update (~3-4x steady heartbeat) means offline
+const RIST_KV_WRITE_THROTTLE_MS = 5000; // Write to KV every 5s when steady (instant on connect/disconnect/zone crossing)
+const RIST_RAM_CACHE_LIVE_MS = 3500; // Reuse warm RAM cache for 3.5s when live
 const RIST_RAM_CACHE_OFFLINE_MS = 5000; // Cache offline/null lookups for 5s to stop idle KV storms
+const LOW_BITRATE_ZONE_KBPS = 1800;
+const HIGH_RTT_ZONE_MS = 500;
 
 declare global {
   var __cachedRistTelemetry: CloudRistTelemetry | null | undefined;
@@ -176,13 +178,20 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       updatedAt: now,
     };
 
+    const prevLowBitrate = Boolean(prev && prev.connected && prev.bitrateKbps < LOW_BITRATE_ZONE_KBPS);
+    const currLowBitrate = payload.connected && payload.bitrateKbps < LOW_BITRATE_ZONE_KBPS;
+    const prevHighRtt = Boolean(
+      prev && prev.connected && typeof prev.rttMs === 'number' && prev.rttMs >= HIGH_RTT_ZONE_MS
+    );
+    const currHighRtt =
+      payload.connected && typeof payload.rttMs === 'number' && payload.rttMs >= HIGH_RTT_ZONE_MS;
+
     const stateChanged =
       !prev ||
       prev.connected !== payload.connected ||
       (prev.bitrateKbps > 0) !== (payload.bitrateKbps > 0) ||
-      Math.abs(prev.bitrateKbps - payload.bitrateKbps) >= 350 ||
-      (payload.bitrateKbps > 0 && payload.bitrateKbps <= 1500 && prev.bitrateKbps > 1500) ||
-      (typeof payload.rttMs === 'number' && payload.rttMs >= 1000 && (prev.rttMs ?? 0) < 1000);
+      prevLowBitrate !== currLowBitrate ||
+      prevHighRtt !== currHighRtt;
 
     globalThis.__cachedRistTelemetry = payload;
     globalThis.__cachedRistTelemetryTime = now;
