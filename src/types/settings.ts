@@ -3,6 +3,7 @@
 export type LocationDisplayMode = 'neighbourhood' | 'city' | 'state' | 'country' | 'custom' | 'hidden';
 export type MapZoomLevel = 'neighbourhood' | 'city' | 'state' | 'country' | 'ocean' | 'continental';
 export type DisplayMode = 'always' | 'auto' | 'hidden';
+export type BitrateSourceMode = 'auto' | 'belabox' | 'rist';
 
 export type TodoSubSource = 'challenge' | 'daily' | 'total';
 export type CountdownDesign = 'glass' | 'neon-cyber' | 'broadcast-pill' | 'arcade-retro' | 'tactical-hud' | 'minimal-glow';
@@ -151,6 +152,8 @@ export interface OverlaySettings {
   lowBitrateAlertX?: number;
   lowBitrateAlertY?: number;
   lowBitrateAlertFont?: 'disabled' | 'default' | 'neon' | 'retro' | 'bold' | 'impact' | 'basic';
+  lowBitrateAlertText?: string;
+  criticalBitrateAlertText?: string;
   todoListPosition?: 'left' | 'right';
   todoTitle?: string;
   todoTitleScale?: number;
@@ -224,6 +227,11 @@ export interface OverlaySettings {
   streamElementsToken?: string;
   belaboxUrl?: string;
   belaboxPublisherKey?: string;
+  bitrateSourceMode?: BitrateSourceMode;
+  ristStatsUrl?: string;
+  ristStreamName?: string;
+  ristObsSourceName?: string;
+  ristMultipath?: boolean;
   twitchRevenueSplit?: number;
   donationGoalsDuration?: number;
   timeWeatherLocationScale?: number;
@@ -428,6 +436,7 @@ export const DEFAULT_NOALBS_COMMANDS: CommandConfigItem[] = [
   { id: 'bbstart', name: '!bbstart', description: 'Start the BELABOX stream', defaultRole: 'Admins', role: 'Admins', enabled: true, aliases: [] },
   { id: 'bbstop', name: '!bbstop', description: 'Stop the BELABOX stream', defaultRole: 'Admins', role: 'Admins', enabled: true, aliases: [] },
   { id: 'bitrate', name: '!bitrate', description: 'Report current stream bitrate, latency RTT, and health status', defaultRole: 'Everyone', role: 'Everyone', enabled: true, aliases: ['!b'] },
+  { id: 'rist', name: '!rist', description: 'Report current RIST stream bitrate, RTT latency, quality, and bonded links', defaultRole: 'Everyone', role: 'Everyone', enabled: true, aliases: [] },
   { id: 'status', name: '!status', description: 'Report comprehensive stream health, active scene, FPS and dropped frames', defaultRole: 'Everyone', role: 'Everyone', enabled: true, aliases: [] },
   { id: 'switch', name: '!switch', description: 'Switch OBS to a specific program scene', defaultRole: 'Moderators', role: 'Moderators', enabled: true, aliases: ['!ss'] },
   { id: 'live', name: '!live', description: 'Switch OBS to the primary Live scene', defaultRole: 'Moderators', role: 'Moderators', enabled: true, aliases: [] },
@@ -522,6 +531,8 @@ export const DEFAULT_OVERLAY_SETTINGS: OverlaySettings = {
   lowBitrateAlertX: 0,
   lowBitrateAlertY: 0,
   lowBitrateAlertFont: 'default',
+  lowBitrateAlertText: '',
+  criticalBitrateAlertText: '',
   todoListPosition: 'left',
   todoTitle: '',
   todoTitleScale: 1.0,
@@ -595,6 +606,11 @@ export const DEFAULT_OVERLAY_SETTINGS: OverlaySettings = {
   streamElementsToken: '',
   belaboxUrl: '',
   belaboxPublisherKey: '',
+  bitrateSourceMode: 'auto',
+  ristStatsUrl: '',
+  ristStreamName: '',
+  ristObsSourceName: '',
+  ristMultipath: true,
   twitchRevenueSplit: 50,
   donationGoalsDuration: 0,
   timeWeatherLocationScale: 1.0,
@@ -837,6 +853,8 @@ export const SETTINGS_CONFIG: Record<Exclude<keyof OverlaySettings, 'todos' | 'u
   lowBitrateAlertX: 'number',
   lowBitrateAlertY: 'number',
   lowBitrateAlertFont: 'string',
+  lowBitrateAlertText: 'string',
+  criticalBitrateAlertText: 'string',
   todoListPosition: 'string',
   todoTitle: 'string',
   todoTitleScale: 'number',
@@ -909,6 +927,11 @@ export const SETTINGS_CONFIG: Record<Exclude<keyof OverlaySettings, 'todos' | 'u
   streamElementsToken: 'string',
   belaboxUrl: 'string',
   belaboxPublisherKey: 'string',
+  bitrateSourceMode: 'string',
+  ristStatsUrl: 'string',
+  ristStreamName: 'string',
+  ristObsSourceName: 'string',
+  ristMultipath: 'boolean',
   twitchRevenueSplit: 'number',
   donationGoalsDuration: 'number',
   timeWeatherLocationScale: 'number',

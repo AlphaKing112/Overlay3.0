@@ -21,6 +21,12 @@ export interface ObsTelemetryStats {
   uptimeDurationMs?: number;
   outputBytes?: number;
   outputBitrateKbps?: number;
+  ingestBitrateKbps?: number;
+  ingestRttMs?: number;
+  ingestProtocol?: 'belabox' | 'rist';
+  ingestQuality?: number;
+  ingestActiveLinks?: number;
+  ingestUpdatedAt?: number;
   droppedFrames?: number;
   totalFrames?: number;
   droppedFramesPercent?: number; // e.g. 0.1

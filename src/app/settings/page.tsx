@@ -4,7 +4,9 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { authenticatedFetch } from '@/lib/client-auth';
-import { OverlaySettings, DEFAULT_OVERLAY_SETTINGS, type UrlItem, type YoutubeTitleReplacementRule } from '@/types/settings';
+import { OverlaySettings, DEFAULT_OVERLAY_SETTINGS, type BitrateSourceMode, type UrlItem, type YoutubeTitleReplacementRule } from '@/types/settings';
+import { fetchBitrateStats, isLocalNetworkUrl } from '@/utils/api-utils';
+import { DEFAULT_LOCAL_RIST_BRIDGE_URL } from '@/lib/ingest-stats';
 import { formatYoutubeTitleFromTwitch, sanitizeYoutubeTitle } from '@/lib/youtube-title-transform';
 import type { YoutubeLiveDetectorStatus, YoutubeStreamKeyItem } from '@/lib/youtube-oauth';
 import { API_KEYS } from '@/utils/overlay-constants';
@@ -94,12 +96,13 @@ export default function SettingsConfigPage() {
     settings.openWeatherKey,
     settings.pulsoidToken,
     settings.belaboxPublisherKey,
+    settings.ristStatsUrl,
     settings.streamElementsToken,
   ].filter((k) => Boolean(k && k.trim())).length;
 
   const settingsSections: AdminNavSection[] = [
     { id: 'timings', title: 'Sync & Debounce', icon: '⏱️', category: 'timings', keywords: 'debounce save delay twitch subs sync weather refresh minimap hide delay interval' },
-    { id: 'apikeys', title: 'API Keys & Tokens', icon: '🔑', category: 'keys', badgeText: `${configuredKeysCount}/6`, keywords: 'rtirl locationiq openweathermap pulsoid belabox streamelements twitch' },
+    { id: 'apikeys', title: 'API Keys & Tokens', icon: '🔑', category: 'keys', badgeText: `${configuredKeysCount}/7`, keywords: 'rtirl locationiq openweathermap pulsoid belabox rist bitrate streamelements twitch' },
     { id: 'youtube', title: 'YouTube Live Sync', icon: '📺', category: 'youtube', isActive: Boolean(settings.youtubeTitleSyncEnabled && settings.youtubeConnected), keywords: 'youtube title sync twitch google oauth broadcast live schedule description auto end replace word swap' },
   ];
 
@@ -788,7 +791,7 @@ export default function SettingsConfigPage() {
     }
   };
 
-  type KeyTestProvider = 'rtirl' | 'locationiq' | 'openweathermap' | 'pulsoid' | 'belabox' | 'twitch';
+  type KeyTestProvider = 'rtirl' | 'locationiq' | 'openweathermap' | 'pulsoid' | 'belabox' | 'rist' | 'twitch';
 
   const handleTestApiKey = async (provider: KeyTestProvider, value?: string) => {
     setKeyTestStates((prev) => ({
@@ -796,6 +799,38 @@ export default function SettingsConfigPage() {
       [provider]: { loading: true },
     }));
     try {
+      // Local/LAN RIST URLs (127.0.0.1, localhost, 192.168.x.x, etc.) must be tested directly from the PC browser
+      if (provider === 'rist') {
+        const rawUrl = (value || settings.ristStatsUrl || '').trim() || DEFAULT_LOCAL_RIST_BRIDGE_URL;
+        if (isLocalNetworkUrl(rawUrl)) {
+          const stats = await fetchBitrateStats(rawUrl, settings.ristStreamName || '', { silent: true, timeoutMs: 3000 });
+          if (stats) {
+            const rttPart = stats.rttMs !== undefined ? `, RTT ${stats.rttMs} ms` : '';
+            const linksPart = stats.activeLinks ? `, ${stats.activeLinks} link${stats.activeLinks === 1 ? '' : 's'}` : '';
+            setKeyTestStates((prev) => ({
+              ...prev,
+              rist: {
+                loading: false,
+                success: true,
+                message: stats.bitrateKbps > 0
+                  ? `✅ Connected to local RIST stats! LIVE: ${stats.bitrateKbps.toLocaleString()} kbps${rttPart}${linksPart}`
+                  : `✅ Connected to local RIST endpoint (${rawUrl}) — standby / 0 kbps (start streaming to test live bitrate).`,
+              },
+            }));
+          } else {
+            setKeyTestStates((prev) => ({
+              ...prev,
+              rist: {
+                loading: false,
+                success: false,
+                message: `❌ Could not reach ${rawUrl} from this browser. Start start-rist-bridge.bat (or your local RIST stats server) on your OBS PC.`,
+              },
+            }));
+          }
+          return;
+        }
+      }
+
       const res = await authenticatedFetch('/api/test-api-key', {
         method: 'POST',
         body: JSON.stringify({ provider, value: value ?? '' }),
@@ -838,6 +873,9 @@ export default function SettingsConfigPage() {
     }
     if ((settings.belaboxPublisherKey || '').trim()) {
       tasks.push(handleTestApiKey('belabox', settings.belaboxPublisherKey || ''));
+    }
+    if ((settings.ristStatsUrl || '').trim()) {
+      tasks.push(handleTestApiKey('rist', settings.ristStatsUrl || ''));
     }
     if ((settings.streamElementsToken || '').trim()) {
       tasks.push(handleCheckSeToken());
@@ -1375,6 +1413,145 @@ export default function SettingsConfigPage() {
                   Automatically fetches live bitrate stats from https://stats.srt.belabox.net.
                 </span>
                 {renderKeyTestBanner('belabox')}
+              </div>
+
+              <div style={{
+                padding: '14px',
+                borderRadius: '10px',
+                background: 'rgba(168, 85, 247, 0.07)',
+                border: '1px solid rgba(168, 85, 247, 0.28)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '10px',
+              }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  <label className="input-label" style={{ fontWeight: 'bold', margin: 0, color: '#e9d5ff' }}>
+                    🟣 RIST Ingest &amp; Bitrate Source
+                  </label>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      onClick={() => handleSettingsChange({ ristStatsUrl: DEFAULT_LOCAL_RIST_BRIDGE_URL })}
+                      style={{
+                        fontSize: '0.75em',
+                        padding: '2px 8px',
+                        borderRadius: '4px',
+                        background: 'rgba(168, 85, 247, 0.18)',
+                        border: '1px solid rgba(168, 85, 247, 0.45)',
+                        color: '#d8b4fe',
+                        cursor: 'pointer',
+                        fontWeight: 700,
+                      }}
+                    >
+                      ⚡ Use Local Bridge (127.0.0.1:4849)
+                    </button>
+                    {renderKeyTestButton('rist', settings.ristStatsUrl || DEFAULT_LOCAL_RIST_BRIDGE_URL, false, '🔍 Test RIST')}
+                  </div>
+                </div>
+
+                {/* Ingest Mode Selector */}
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '6px' }}>
+                  {([
+                    { value: 'auto', label: '⚡ Auto (Belabox + RIST)' },
+                    { value: 'belabox', label: '📡 Belabox (SRT) Only' },
+                    { value: 'rist', label: '🟣 RIST Only' },
+                  ] as Array<{ value: BitrateSourceMode; label: string }>).map((opt) => {
+                    const active = (settings.bitrateSourceMode || 'auto') === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => handleSettingsChange({ bitrateSourceMode: opt.value })}
+                        style={{
+                          padding: '7px 8px',
+                          borderRadius: '7px',
+                          border: active ? '1px solid #a855f7' : '1px solid rgba(255,255,255,0.12)',
+                          background: active ? 'rgba(168, 85, 247, 0.24)' : 'rgba(255,255,255,0.04)',
+                          color: '#fff',
+                          fontSize: '0.78rem',
+                          fontWeight: active ? 700 : 500,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div>
+                  <label className="input-label" style={{ fontSize: '0.82em', margin: '0 0 4px', display: 'block' }}>
+                    RIST Stats URL (Local IP, Local Bridge, librist /metrics, or NOALBS)
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="http://127.0.0.1:4849/stats  or  http://192.168.1.50:8080/stats"
+                    className="text-input"
+                    value={settings.ristStatsUrl || ''}
+                    onChange={(e) => handleSettingsChange({ ristStatsUrl: e.target.value })}
+                    style={{ width: '100%', fontFamily: 'monospace' }}
+                  />
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                  <div>
+                    <label className="input-label" style={{ fontSize: '0.78em', opacity: 0.8, margin: '0 0 4px', display: 'block' }}>
+                      RIST Stream / CNAME Filter (optional)
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Leave blank for first active feed"
+                      className="text-input"
+                      value={settings.ristStreamName || ''}
+                      onChange={(e) => handleSettingsChange({ ristStreamName: e.target.value })}
+                      style={{ width: '100%', fontSize: '0.85em' }}
+                    />
+                  </div>
+                  <div>
+                    <label className="input-label" style={{ fontSize: '0.78em', opacity: 0.8, margin: '0 0 4px', display: 'block' }}>
+                      OBS RIST Source Name (optional, for !fix)
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Auto-detects rist:// Media Sources"
+                      className="text-input"
+                      value={settings.ristObsSourceName || ''}
+                      onChange={(e) => handleSettingsChange({ ristObsSourceName: e.target.value })}
+                      style={{ width: '100%', fontSize: '0.85em' }}
+                    />
+                  </div>
+                </div>
+
+                <div style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: '12px',
+                  padding: '8px 10px',
+                  borderRadius: '8px',
+                  background: 'rgba(255, 255, 255, 0.03)',
+                  border: '1px solid rgba(255, 255, 255, 0.08)',
+                }}>
+                  <div>
+                    <div style={{ fontSize: '0.82em', fontWeight: 700, color: '#e9d5ff' }}>
+                      🔀 NOALBS Multipath Bonding Mode (Traffic-Weighted RTT)
+                    </div>
+                    <div style={{ fontSize: '0.73em', opacity: 0.72, marginTop: '2px' }}>
+                      Uses flow payload bitrate, ignores dead peers, and weights RTT by link traffic so an idle/weak backup link won&apos;t trigger a false scene switch.
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={settings.ristMultipath ?? true}
+                    onChange={(e) => handleSettingsChange({ ristMultipath: e.target.checked })}
+                    style={{ width: '18px', height: '18px', accentColor: '#a855f7', cursor: 'pointer', flexShrink: 0 }}
+                  />
+                </div>
+
+                <span style={{ fontSize: '0.75em', opacity: 0.72, lineHeight: 1.45, display: 'block' }}>
+                  Using RIST directly into OBS on a local IP? Run <code>start-rist-bridge.bat</code> on your OBS PC (relays UDP <code>:4050</code> → OBS <code>rist://@127.0.0.1:4052</code>) and use <code>http://127.0.0.1:4849/stats</code> — outputs official NOALBS v2 <code>receiver-stats</code> JSON with exact live kbps, RTT, quality %, and bonded link detection!
+                </span>
+                {renderKeyTestBanner('rist')}
               </div>
 
               <div>

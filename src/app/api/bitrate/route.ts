@@ -73,11 +73,13 @@ export async function GET(req: NextRequest) {
 
         if (!variations.includes(targetUrl)) variations.push(targetUrl);
 
-        if (!targetUrl.endsWith('/stats') && !targetUrl.endsWith('/api/streams')) {
+        if (!targetUrl.endsWith('/stats') && !targetUrl.endsWith('/api/streams') && !targetUrl.endsWith('/metrics')) {
             const statsUrl = `${base}/stats`;
             const streamsUrl = `${base}/api/streams`;
+            const metricsUrl = `${base}/metrics`;
             if (!variations.includes(statsUrl)) variations.push(statsUrl);
             if (!variations.includes(streamsUrl)) variations.push(streamsUrl);
+            if (!variations.includes(metricsUrl)) variations.push(metricsUrl);
         }
 
         // Attempt to try port 80 if 8181/8080 was specified and failed
@@ -115,12 +117,24 @@ export async function GET(req: NextRequest) {
                 clearTimeout(timeout);
 
                 if (response.ok) {
-                    const contentType = response.headers.get('content-type');
-                    if (contentType && (contentType.includes('application/json') || contentType.includes('text/plain'))) {
-                        const data = await response.json().catch(async () => {
-                            const text = await response.text();
-                            return { rawText: text, isRaw: true };
-                        });
+                    const contentType = (response.headers.get('content-type') || '').toLowerCase();
+                    const text = await response.text();
+                    const trimmed = text.trim();
+
+                    const looksLikeJson = trimmed.startsWith('{') || trimmed.startsWith('[');
+                    const looksLikePrometheus =
+                        contentType.includes('text/plain') ||
+                        contentType.includes('openmetrics') ||
+                        /^#\s*(HELP|TYPE)\s+/m.test(trimmed) ||
+                        /rist_[a-z0-9_]+/i.test(trimmed);
+
+                    if (contentType.includes('application/json') || looksLikeJson || looksLikePrometheus) {
+                        let data: any;
+                        try {
+                            data = JSON.parse(text);
+                        } catch {
+                            data = { rawText: text, isRaw: true };
+                        }
 
                         // Cache working URL for this host
                         workingUrlCache.set(host, url);
@@ -140,8 +154,7 @@ export async function GET(req: NextRequest) {
                             }
                         });
                     } else {
-                        const text = await response.text();
-                        lastError = `Non-JSON response (starts with: ${text.substring(0, 30)})`;
+                        lastError = `Non-JSON/metrics response (starts with: ${text.substring(0, 30)})`;
                         lastStatus = 502;
                     }
                 } else {

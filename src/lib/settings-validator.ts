@@ -434,6 +434,12 @@ export function validateAndSanitizeSettings(input: unknown): OverlaySettings {
                           cleanSettings.lowBitrateAlertFont === 'basic')
       ? cleanSettings.lowBitrateAlertFont
       : DEFAULT_OVERLAY_SETTINGS.lowBitrateAlertFont,
+    lowBitrateAlertText: typeof cleanSettings.lowBitrateAlertText === 'string'
+      ? cleanSettings.lowBitrateAlertText.slice(0, 120)
+      : DEFAULT_OVERLAY_SETTINGS.lowBitrateAlertText,
+    criticalBitrateAlertText: typeof cleanSettings.criticalBitrateAlertText === 'string'
+      ? cleanSettings.criticalBitrateAlertText.slice(0, 120)
+      : DEFAULT_OVERLAY_SETTINGS.criticalBitrateAlertText,
     todoListPosition: cleanSettings.todoListPosition ?? DEFAULT_OVERLAY_SETTINGS.todoListPosition,
     showCalorieTracker: cleanSettings.showCalorieTracker ?? DEFAULT_OVERLAY_SETTINGS.showCalorieTracker,
     calorieGoal: cleanSettings.calorieGoal ?? DEFAULT_OVERLAY_SETTINGS.calorieGoal,
@@ -517,6 +523,23 @@ export function validateAndSanitizeSettings(input: unknown): OverlaySettings {
     belaboxPublisherKey: typeof cleanSettings.belaboxPublisherKey === 'string'
       ? cleanSettings.belaboxPublisherKey
       : DEFAULT_OVERLAY_SETTINGS.belaboxPublisherKey,
+    bitrateSourceMode: (cleanSettings.bitrateSourceMode === 'auto' ||
+                        cleanSettings.bitrateSourceMode === 'belabox' ||
+                        cleanSettings.bitrateSourceMode === 'rist')
+      ? cleanSettings.bitrateSourceMode
+      : DEFAULT_OVERLAY_SETTINGS.bitrateSourceMode,
+    ristStatsUrl: typeof cleanSettings.ristStatsUrl === 'string'
+      ? cleanSettings.ristStatsUrl.trim().slice(0, 512)
+      : DEFAULT_OVERLAY_SETTINGS.ristStatsUrl,
+    ristStreamName: typeof cleanSettings.ristStreamName === 'string'
+      ? cleanSettings.ristStreamName.trim().slice(0, 120)
+      : DEFAULT_OVERLAY_SETTINGS.ristStreamName,
+    ristObsSourceName: typeof cleanSettings.ristObsSourceName === 'string'
+      ? cleanSettings.ristObsSourceName.trim().slice(0, 120)
+      : DEFAULT_OVERLAY_SETTINGS.ristObsSourceName,
+    ristMultipath: typeof cleanSettings.ristMultipath === 'boolean'
+      ? cleanSettings.ristMultipath
+      : DEFAULT_OVERLAY_SETTINGS.ristMultipath,
     twitchRevenueSplit: typeof cleanSettings.twitchRevenueSplit === 'number'
       ? Math.min(Math.max(cleanSettings.twitchRevenueSplit, 0), 100)
       : DEFAULT_OVERLAY_SETTINGS.twitchRevenueSplit,

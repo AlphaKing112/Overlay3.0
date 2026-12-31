@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import OBSWebSocket from 'obs-websocket-js';
 import { verifyAdminOrOverlayAuth } from '@/lib/api-auth';
-import { fetchBitrateStats } from '@/utils/api-utils';
+import { fetchActiveIngestStats, getIngestConfigSummary, formatIngestLabel } from '@/lib/ingest-stats';
 
 export const dynamic = 'force-dynamic';
 
@@ -199,15 +199,16 @@ function startBackgroundService() {
       await reconnectOBS();
     }
 
-    if (!state.settings?.belaboxPublisherKey) {
-      state.statusLog = 'No publisher key provided';
+    const ingestCfg = getIngestConfigSummary(state.settings || {});
+    if (!ingestCfg.hasAnySource) {
+      state.statusLog = 'No Belabox key or RIST stats URL provided';
       return;
     }
 
-    const url = `https://stats.srt.belabox.net/${state.settings.belaboxPublisherKey}`;
     try {
-      const stats = await fetchBitrateStats(url, '');
+      const stats = await fetchActiveIngestStats(state.settings, { allowCloudRistFallback: false, silent: true });
       const bitrateKbps = stats ? stats.bitrateKbps : 0;
+      const protoLabel = stats ? formatIngestLabel(stats.protocol) : (ingestCfg.mode || 'auto').toUpperCase();
       const offlineThresh = state.settings.obsOfflineBitrateThreshold ?? 100;
       const lowThresh = state.settings.obsLowBitrateThreshold ?? 1300;
       const recThresh = state.settings.obsRecoveryBitrateThreshold ?? 2000;
@@ -217,7 +218,7 @@ function startBackgroundService() {
       const isLive = bitrateKbps >= recThresh;
       
       state.failures = !isOffline ? 0 : state.failures + 1;
-      state.statusLog = `Polling: ${bitrateKbps} kbps, state=${state.lastState || 'null'}`;
+      state.statusLog = `Polling (${protoLabel}): ${bitrateKbps} kbps, state=${state.lastState || 'null'}`;
 
       const wasLiveOrLow = state.lastState === 'live' || state.lastState === 'low';
 

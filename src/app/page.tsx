@@ -3,9 +3,9 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { authenticatedFetch } from '@/lib/client-auth';
-import { OverlaySettings, DEFAULT_OVERLAY_SETTINGS, LocationDisplayMode, MapZoomLevel, DisplayMode, TodoItem, UrlItem, ShoutoutData } from '@/types/settings';
+import { OverlaySettings, DEFAULT_OVERLAY_SETTINGS, LocationDisplayMode, MapZoomLevel, DisplayMode, BitrateSourceMode, TodoItem, UrlItem, ShoutoutData } from '@/types/settings';
 import OBSWebSocket from 'obs-websocket-js';
-import { fetchBitrateStats } from '@/utils/api-utils';
+import { fetchActiveIngestStats, getIngestConfigSummary, formatIngestLabel, type IngestProtocol } from '@/lib/ingest-stats';
 import { fetchTwitchSubPoints } from '@/utils/twitch-subs';
 import { getEffectiveDailySubs, getTodoSubProgress, sortTodosForDisplay, reconcileTodoBaselinesOnTotalDrop } from '@/utils/todo-challenges';
 import { API_KEYS } from '@/utils/overlay-constants';
@@ -205,6 +205,7 @@ export default function AdminPage() {
   const [isStreaming, setIsStreaming] = useState(false);
   const [isStreamingToggling, setIsStreamingToggling] = useState(false);
   const [detectedLiveBitrate, setDetectedLiveBitrate] = useState<number | null>(null);
+  const [detectedIngestProtocol, setDetectedIngestProtocol] = useState<IngestProtocol | null>(null);
   const [obsTelemetry, setObsTelemetry] = useState<ObsTelemetryStats | null>(null);
   const [showObsLogs, setShowObsLogs] = useState<boolean>(false);
 
@@ -428,7 +429,7 @@ export default function AdminPage() {
     { id: 'altitudespeed', title: 'Altitude & Speed', icon: '📊', category: 'trackers', keywords: 'elevation mph kmh speed altitude' },
     { id: 'calories', title: 'Calorie Tracker', icon: '🔥', category: 'trackers', isActive: Boolean(settings.showCalorieTracker), keywords: 'kcal burn fitness' },
     { id: 'shoutout', title: 'Chat Commands & Alerts', icon: '📣', category: 'chat', keywords: 'twitch bot pic clip raid shoutout noalbs' },
-    { id: 'bitrate', title: 'Bitrate & Network', icon: '📡', category: 'chat', keywords: 'belabox low bitrate alert rtt threshold' },
+    { id: 'bitrate', title: 'Bitrate & Network', icon: '📡', category: 'chat', keywords: 'belabox rist srt low bitrate alert text rtt threshold' },
     { id: 'urls', title: 'Custom Links & Embeds', icon: '🔗', category: 'embeds', isActive: Boolean(settings.urls && settings.urls.some(u => u.active)), keywords: 'browser source iframe widget' },
   ];
 
@@ -1731,28 +1732,30 @@ export default function AdminPage() {
         body: JSON.stringify({ action: 'stop' })
       }).catch(() => {});
     }
-  }, [settings.obsAutoSwitchSceneToggle, settings.obsWebsocketUrl, settings.obsLiveSceneName, settings.obsOfflineSceneName, settings.belaboxPublisherKey]);
+  }, [settings.obsAutoSwitchSceneToggle, settings.obsWebsocketUrl, settings.obsLiveSceneName, settings.obsOfflineSceneName, settings.belaboxPublisherKey, settings.bitrateSourceMode, settings.ristStatsUrl, settings.ristStreamName]);
 
   useEffect(() => {
-    // Continuous Belabox Bitrate Detection (Runs independently of OBS WebSocket connection)
+    // Continuous Belabox SRT + RIST Bitrate Detection (Runs independently of OBS WebSocket connection)
     let isActive = true;
     let timer: NodeJS.Timeout;
-    let lastAutoSwitchState: 'live' | 'offline' | null = null;
     let consecutiveOfflineCount = 0;
 
     const pollBitrateAndAutoSwitch = async () => {
       if (!isActive) return;
 
-      const rawKey = (settings.belaboxPublisherKey || '').trim();
-      const statsUrl = rawKey
-        ? (rawKey.startsWith('http') ? rawKey : `https://stats.srt.belabox.net/${rawKey}`)
-        : (settings.belaboxUrl || '');
+      const ingestCfg = getIngestConfigSummary(settings);
 
-      if (statsUrl) {
+      if (ingestCfg.hasAnySource || ingestCfg.mode !== 'belabox') {
         try {
-          const stats = await fetchBitrateStats(statsUrl, '');
+          const stats = await fetchActiveIngestStats(settings, {
+            allowCloudRistFallback: true,
+            mirrorLocalRistToCloud: false,
+            silent: true,
+          });
           if (isActive && stats !== null && typeof stats.bitrateKbps === 'number') {
             const isLive = stats.bitrateKbps > 0;
+            const protoLabel = formatIngestLabel(stats.protocol);
+            setDetectedIngestProtocol(stats.protocol);
 
             if (isLive) {
               consecutiveOfflineCount = 0;
@@ -1761,9 +1764,9 @@ export default function AdminPage() {
 
               // Report status (scene switching is handled by dedicated NOALBS engine)
               if (obsStatus === 'connected') {
-                setAutoSwitchStatus(`✅ OBS Connected (LIVE ${stats.bitrateKbps} kbps) → Scene: "${obsCurrentScene || settings.obsLiveSceneName || 'live'}"`);
+                setAutoSwitchStatus(`✅ OBS Connected (LIVE ${stats.bitrateKbps} kbps via ${protoLabel}) → Scene: "${obsCurrentScene || settings.obsLiveSceneName || 'live'}"`);
               } else {
-                setAutoSwitchStatus(`🟢 Stream is LIVE (${stats.bitrateKbps} kbps from Belabox)`);
+                setAutoSwitchStatus(`🟢 Stream is LIVE (${stats.bitrateKbps} kbps from ${protoLabel})`);
               }
             } else {
               consecutiveOfflineCount++;
@@ -1775,19 +1778,21 @@ export default function AdminPage() {
                 if (obsStatus === 'connected') {
                   setAutoSwitchStatus(`🔴 OBS Connected (OFFLINE) → Scene: "${obsCurrentScene || settings.obsOfflineSceneName || 'offline'}"`);
                 } else {
-                  setAutoSwitchStatus('⚪ Stream is OFFLINE (0 kbps from Belabox)');
+                  setAutoSwitchStatus(`⚪ Stream is OFFLINE (0 kbps from ${protoLabel})`);
                 }
               } else {
                 setAutoSwitchStatus(`⏳ Verifying stream health (${consecutiveOfflineCount}/2)...`);
               }
             }
+          } else if (isActive && !ingestCfg.hasAnySource) {
+            setAutoSwitchStatus('⚠️ Enter Belabox Publisher Key or RIST Stats URL in Settings to detect bitrate');
           }
         } catch (e) {
           console.warn('Bitrate poll error:', e);
-          setAutoSwitchStatus('⚠️ Error checking bitrate from Belabox');
+          setAutoSwitchStatus('⚠️ Error checking stream bitrate');
         }
       } else {
-        setAutoSwitchStatus('⚠️ Enter Belabox Publisher Key in Settings to detect bitrate');
+        setAutoSwitchStatus('⚠️ Enter Belabox Publisher Key or RIST Stats URL in Settings to detect bitrate');
       }
 
       if (isActive) {
@@ -1808,6 +1813,9 @@ export default function AdminPage() {
   }, [
     settings.belaboxPublisherKey,
     settings.belaboxUrl,
+    settings.bitrateSourceMode,
+    settings.ristStatsUrl,
+    settings.ristStreamName,
     settings.bitrateUpdateInterval,
     settings.obsAutoSwitchSceneToggle,
     settings.obsLiveSceneName,
@@ -5925,14 +5933,27 @@ export default function AdminPage() {
             headerRight={
               <AdminHeaderPill
                 active={(settings.bitrateDisplay || 'auto') !== 'hidden'}
-                label={`Display: ${settings.bitrateDisplay || 'auto'} · Anchor: ${settings.bitrateAnchor || 'location'}`}
+                label={`Source: ${detectedIngestProtocol ? formatIngestLabel(detectedIngestProtocol) : (settings.bitrateSourceMode || 'auto').toUpperCase()} · Display: ${settings.bitrateDisplay || 'auto'}`}
               />
             }
             isCollapsed={isSectionCollapsed('bitrate')}
             onToggle={() => toggleSection('bitrate')}
           >
             <div className="ltw-stack">
-              <AdminSubcard title="📡 Bitrate Readout" badge={settings.bitrateDisplay || 'auto'}>
+              <AdminSubcard title="📡 Bitrate Readout" badge={detectedIngestProtocol ? formatIngestLabel(detectedIngestProtocol) : (settings.bitrateSourceMode || 'auto')}>
+                <div>
+                  <label className="group-label" style={{ marginBottom: '6px' }}>Stream Ingest Source (Belabox SRT / RIST)</label>
+                  <RadioGroup
+                    value={settings.bitrateSourceMode || 'auto'}
+                    onChange={(value) => handleSettingsChange({ bitrateSourceMode: value as BitrateSourceMode })}
+                    options={[
+                      { value: 'auto', label: 'Auto', icon: '⚡', description: 'Uses whichever is live (Belabox or RIST)' },
+                      { value: 'belabox', label: 'Belabox (SRT)', icon: '📡', description: 'Belabox SRT stats only' },
+                      { value: 'rist', label: 'RIST', icon: '🟣', description: 'Local IP / Bridge / RIST server' }
+                    ]}
+                  />
+                </div>
+
                 <div>
                   <label className="group-label" style={{ marginBottom: '6px' }}>Bitrate Visibility</label>
                   <RadioGroup
@@ -6008,6 +6029,31 @@ export default function AdminPage() {
                     </div>
 
                     <div className="ltw-layout-pair">
+                      <div>
+                        <label className="group-label" style={{ marginBottom: '6px' }}>🟡 Low Bitrate Alert Text (optional)</label>
+                        <input
+                          type="text"
+                          className="text-input"
+                          placeholder={settings.lowBitrateAlertFont === 'basic' ? 'Connection has low bitrate, please hold on...' : 'LOW BITRATE - PLEASE WAIT!'}
+                          value={settings.lowBitrateAlertText || ''}
+                          onChange={(e) => handleSettingsChange({ lowBitrateAlertText: e.target.value })}
+                          style={{ width: '100%' }}
+                        />
+                      </div>
+                      <div>
+                        <label className="group-label" style={{ marginBottom: '6px' }}>🔴 Critical Bitrate Alert Text (optional)</label>
+                        <input
+                          type="text"
+                          className="text-input"
+                          placeholder="Leave blank to reuse Low Bitrate text"
+                          value={settings.criticalBitrateAlertText || ''}
+                          onChange={(e) => handleSettingsChange({ criticalBitrateAlertText: e.target.value })}
+                          style={{ width: '100%' }}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="ltw-layout-pair">
                       <ScaleSliderBox
                         title="🔍 Popup Scale"
                         value={settings.lowBitrateAlertScale || 1}
@@ -6030,7 +6076,7 @@ export default function AdminPage() {
                 )}
 
                 <div className="ltw-tip">
-                  Requires your Belabox Publisher Key to be set in Settings → API Keys &amp; Tokens.
+                  Works with both <strong>Belabox Publisher Key</strong> and <strong>RIST Stats URL</strong> (configure in Settings → API Keys &amp; Tokens or on the <a href="/low-bitrate" style={{ color: '#c084fc', textDecoration: 'underline' }}>Low Bitrate Switcher</a> page).
                 </div>
               </AdminSubcard>
             </div>

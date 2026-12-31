@@ -607,15 +607,550 @@ function formatDuration(ms: number): string {
 
 
 /**
- * Fetches bitrate stats from NOALBS or Belabox SRT Live Server (SLS)
+ * Fetches bitrate stats from Belabox SRT Live Server (SLS), RIST (local bridge, librist JSON/Prometheus,
+ * NOALBS, SRS, MistServer, MediaMTX), or Nginx RTMP stats endpoints.
  */
+export interface BitrateStatsData {
+  bitrateKbps: number;
+  rttMs?: number;
+  quality?: number;
+  activeLinks?: number;
+  nacksPerSec?: number;
+  streamName?: string;
+  protocol?: 'belabox' | 'rist';
+  connected?: boolean;
+}
+
 const corsBlockedHosts = new Map<string, number>();
+let lastBitrateErrorLogAt = 0;
+
+export function isLocalNetworkUrl(rawUrl: string): boolean {
+  try {
+    const normalized = /^https?:\/\//i.test(rawUrl) ? rawUrl : `http://${rawUrl}`;
+    const host = new URL(normalized).hostname.toLowerCase().replace(/^\[|\]$/g, '');
+    if (
+      host === 'localhost' ||
+      host === '127.0.0.1' ||
+      host === '::1' ||
+      host === '0.0.0.0' ||
+      host.endsWith('.localhost') ||
+      host.endsWith('.local')
+    ) {
+      return true;
+    }
+    const ipv4 = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+    if (ipv4) {
+      const a = Number(ipv4[1]);
+      const b = Number(ipv4[2]);
+      if (a === 10 || a === 127) return true;
+      if (a === 192 && b === 168) return true;
+      if (a === 172 && b >= 16 && b <= 31) return true;
+      if (a === 100 && b >= 64 && b <= 127) return true; // Tailscale / CGNAT
+      if (a === 169 && b === 254) return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+export function isLoopbackUrl(rawUrl: string): boolean {
+  try {
+    const normalized = /^https?:\/\//i.test(rawUrl) ? rawUrl : `http://${rawUrl}`;
+    const host = new URL(normalized).hostname.toLowerCase().replace(/^\[|\]$/g, '');
+    return host === 'localhost' || host === '127.0.0.1' || host === '::1';
+  } catch {
+    return false;
+  }
+}
+
+function parsePrometheusMetricsText(rawText: string, streamFilter?: string): BitrateStatsData | null {
+  if (!rawText || typeof rawText !== 'string') return null;
+
+  const filterLower = (streamFilter || '').trim().toLowerCase();
+  const lines = rawText.split(/\r?\n/);
+
+  let totalBitrateKbps = 0;
+  let foundBitrate = false;
+  const rttSamples: number[] = [];
+  const qualitySamples: number[] = [];
+  const activePeers = new Set<string>();
+  let detectedRist = false;
+  let detectedStreamName: string | undefined;
+
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('#')) continue;
+
+    // Parse: metric_name{label="val",...} 12345.67
+    const match = line.match(/^([a-zA-Z_:][a-zA-Z0-9_:]*)(\{[^}]*\})?\s+([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)/);
+    if (!match) continue;
+
+    const metricName = match[1].toLowerCase();
+    const labelStr = match[2] || '';
+    const numVal = Number(match[3]);
+    if (!Number.isFinite(numVal)) continue;
+
+    if (metricName.includes('rist')) detectedRist = true;
+
+    if (filterLower && labelStr) {
+      if (!labelStr.toLowerCase().includes(filterLower)) {
+        continue;
+      }
+    }
+
+    // Extract unique peer identifier for multi-link aggregation, and stream/cname separately
+    const peerIdMatch = labelStr.match(/(?:peer_id|peer|id)="([^"]+)"/i);
+    const streamMatch = labelStr.match(/(?:cname|stream|name|path)="([^"]+)"/i);
+    const peerKey = peerIdMatch ? peerIdMatch[1] : (labelStr || 'default');
+    if (!detectedStreamName && streamMatch) {
+      detectedStreamName = streamMatch[1];
+    }
+
+    // Bitrate / bandwidth metrics
+    const isRetryOrSend =
+      metricName.includes('retry') ||
+      metricName.includes('retrans') ||
+      metricName.includes('nack') ||
+      metricName.includes('sent');
+    if (
+      !isRetryOrSend &&
+      (metricName.includes('bitrate') || metricName.includes('bandwidth')) &&
+      (metricName.includes('rist') || metricName.includes('srt') || metricName.includes('stream') || metricName.includes('receiver') || metricName.includes('peer'))
+    ) {
+      let kbps = numVal;
+      if (metricName.includes('mbps') || metricName.includes('mbit')) {
+        kbps = numVal * 1000;
+      } else if (metricName.includes('kbps') || metricName.includes('kbit')) {
+        kbps = numVal;
+      } else if (metricName.includes('bytes')) {
+        kbps = (numVal * 8) / 1000;
+      } else if (metricName.includes('bps') || metricName.includes('bandwidth') || numVal > 50000) {
+        kbps = numVal / 1000;
+      }
+      totalBitrateKbps += Math.max(0, kbps);
+      foundBitrate = true;
+      if (kbps > 0) activePeers.add(peerKey);
+      continue;
+    }
+
+    // RTT metrics
+    if (
+      metricName.includes('rtt') &&
+      !metricName.includes('min') &&
+      !metricName.includes('max') &&
+      (metricName.includes('rist') || metricName.includes('srt') || metricName.includes('peer') || metricName.includes('stream'))
+    ) {
+      const rttMs = metricName.endsWith('_seconds') || metricName.endsWith('_sec') ? numVal * 1000 : numVal;
+      if (rttMs >= 0) rttSamples.push(rttMs);
+      continue;
+    }
+
+    // Quality metrics (0..100)
+    if (metricName.includes('quality') && (metricName.includes('rist') || metricName.includes('peer'))) {
+      if (numVal >= 0 && numVal <= 100) qualitySamples.push(numVal);
+    }
+  }
+
+  if (!foundBitrate) return null;
+
+  const avgRtt = rttSamples.length > 0
+    ? Math.round(rttSamples.reduce((sum, v) => sum + v, 0) / rttSamples.length)
+    : undefined;
+  const avgQuality = qualitySamples.length > 0
+    ? Math.round(qualitySamples.reduce((sum, v) => sum + v, 0) / qualitySamples.length)
+    : undefined;
+
+  return {
+    bitrateKbps: Math.round(totalBitrateKbps),
+    ...(avgRtt !== undefined ? { rttMs: avgRtt } : {}),
+    ...(avgQuality !== undefined ? { quality: avgQuality } : {}),
+    ...(activePeers.size > 0 ? { activeLinks: activePeers.size } : {}),
+    ...(detectedStreamName ? { streamName: detectedStreamName } : {}),
+    ...(detectedRist ? { protocol: 'rist' } : {}),
+    connected: totalBitrateKbps > 0,
+  };
+}
+
+function parseLibristFlow(
+  flow: any,
+  publisherKey?: string,
+  multipath: boolean = true
+): BitrateStatsData | null {
+  if (!flow || typeof flow !== 'object') return null;
+
+  const rawPeers: any[] = Array.isArray(flow.peers) ? flow.peers : [];
+  const filterLower = (publisherKey || '').trim().toLowerCase();
+  const matchedPeers = filterLower
+    ? rawPeers.filter((p) => {
+        const cname = String(p?.cname || p?.name || p?.id || '').toLowerCase();
+        return cname.includes(filterLower);
+      })
+    : rawPeers;
+  const peers = matchedPeers.length > 0 ? matchedPeers : rawPeers;
+
+  let streamName: string | undefined = typeof flow.cname === 'string' ? flow.cname : undefined;
+  const qualityValues: number[] = [];
+  if (typeof flow?.stats?.quality === 'number' && Number.isFinite(flow.stats.quality)) {
+    qualityValues.push(flow.stats.quality);
+  }
+
+  const getPeerBitrateBps = (p: any): number => {
+    const s = p?.stats || p;
+    const v = Number(s?.bitrate ?? s?.bandwidth ?? s?.bps ?? 0);
+    return Number.isFinite(v) && v > 0 ? v : 0;
+  };
+  const getPeerRtt = (p: any): number | null => {
+    const s = p?.stats || p;
+    const v = Number(s?.rtt ?? s?.rtt_ms ?? s?.avg_rtt);
+    return Number.isFinite(v) && v >= 0 ? v : null;
+  };
+  const isPeerAlive = (p: any): boolean => {
+    const deadVal = p?.dead;
+    return deadVal === undefined || deadVal === 0 || deadVal === false;
+  };
+
+  for (const peer of peers) {
+    if (!streamName && typeof (peer?.cname || peer?.name) === 'string') {
+      streamName = String(peer.cname || peer.name);
+    }
+    const q = Number(peer?.stats?.quality ?? peer?.quality);
+    if (Number.isFinite(q) && q >= 0 && q <= 100 && qualityValues.length === 0) {
+      qualityValues.push(q);
+    }
+  }
+
+  let bitrateBps = 0;
+  let rttMs: number | undefined;
+  let activeLinks = 0;
+
+  if (multipath) {
+    // Exact NOALBS v2 multipath_metrics() algorithm:
+    // 1. Exclude dead peers (peer.dead !== 0) and zero-traffic peers
+    const activePeers = peers.filter((p) => isPeerAlive(p) && getPeerBitrateBps(p) > 0);
+    activeLinks = activePeers.length;
+
+    const peerBitrateSum = activePeers.reduce((sum, p) => sum + getPeerBitrateBps(p), 0);
+    // 2. Prefer flow-level payload bitrate (avoids double-counting duplicated packets / retransmit overhead)
+    const flowPayload = flow?.stats?.bitrate_payload ?? flow?.stats?.bitrate ?? flow?.bitrate_payload ?? flow?.bitrate ?? flow?.bandwidth;
+    bitrateBps = typeof flowPayload === 'number' && Number.isFinite(flowPayload) && !filterLower
+      ? Math.max(0, flowPayload)
+      : peerBitrateSum;
+
+    // 3. Traffic-weighted RTT so an idle/low-traffic degraded backup link never false-triggers a switch
+    let weightedSum = 0;
+    let weightTotal = 0;
+    for (const p of activePeers) {
+      const rtt = getPeerRtt(p);
+      const bps = getPeerBitrateBps(p);
+      if (rtt !== null && bps > 0) {
+        weightedSum += rtt * bps;
+        weightTotal += bps;
+      }
+    }
+    if (weightTotal > 0) {
+      rttMs = Math.round(weightedSum / weightTotal);
+    } else {
+      const aliveRtts = peers
+        .filter(isPeerAlive)
+        .map(getPeerRtt)
+        .filter((v): v is number => v !== null);
+      if (aliveRtts.length > 0) {
+        rttMs = Math.round(aliveRtts.reduce((a, b) => a + b, 0) / aliveRtts.length);
+      }
+    }
+  } else {
+    // NOALBS v2 legacy_metrics() algorithm: sum peer bitrates + unweighted mean RTT
+    const rtts: number[] = [];
+    for (const p of peers) {
+      const bps = getPeerBitrateBps(p);
+      if (bps > 0) {
+        bitrateBps += bps;
+        activeLinks++;
+      }
+      const rtt = getPeerRtt(p);
+      if (rtt !== null) rtts.push(rtt);
+    }
+    if (bitrateBps === 0 && typeof (flow?.stats?.bitrate ?? flow?.bitrate) === 'number') {
+      bitrateBps = Math.max(0, Number(flow?.stats?.bitrate ?? flow?.bitrate));
+    }
+    if (rtts.length > 0) {
+      rttMs = Math.round(rtts.reduce((a, b) => a + b, 0) / rtts.length);
+    }
+  }
+
+  // librist / NOALBS reports bps; divide by 1000 (consistent with display kbps) unless clearly already small kbps
+  const bitrateKbps = bitrateBps > 0 ? Math.round(bitrateBps > 20000 ? bitrateBps / 1000 : bitrateBps) : 0;
+  const quality = qualityValues.length > 0
+    ? Math.max(0, Math.min(100, Math.round(qualityValues.reduce((a, b) => a + b, 0) / qualityValues.length)))
+    : undefined;
+
+  return {
+    bitrateKbps,
+    ...(rttMs !== undefined ? { rttMs } : {}),
+    ...(quality !== undefined ? { quality } : {}),
+    activeLinks,
+    ...(streamName ? { streamName } : {}),
+    protocol: 'rist',
+    connected: bitrateKbps > 0,
+  };
+}
+
+/**
+ * Pure parser for Belabox/SLS, RIST (NOALBS v2 receiver-stats / multipath, Local Bridge,
+ * librist JSON, Prometheus /metrics), NOALBS, SRS, and Nginx RTMP stats payloads.
+ */
+export function parseBitrateStatsPayload(
+  data: any,
+  publisherKey?: string,
+  options?: { multipath?: boolean }
+): BitrateStatsData | null {
+  if (!data) return null;
+  const multipath = options?.multipath !== false;
+
+  // 0. Prometheus / plain-text RIST or SRT metrics
+  if (typeof data === 'string') {
+    return parsePrometheusMetricsText(data, publisherKey);
+  }
+  if (data.isRaw && typeof data.rawText === 'string') {
+    return parsePrometheusMetricsText(data.rawText, publisherKey);
+  }
+
+  if (typeof data !== 'object') return null;
+
+  // 1. NOALBS v2 / librist `receiver-stats` JSON format (supports multipath traffic-weighted RTT & null offline)
+  if ('receiver-stats' in data || 'receiver_stats' in data || 'receiverStats' in data) {
+    const receiverStats = data['receiver-stats'] ?? data.receiver_stats ?? data.receiverStats;
+    if (receiverStats == null) {
+      // Explicit NOALBS offline contract: {"receiver-stats": null}
+      return {
+        bitrateKbps: 0,
+        activeLinks: 0,
+        protocol: 'rist',
+        connected: false,
+      };
+    }
+    if (receiverStats && typeof receiverStats === 'object') {
+      const flow = receiverStats.flowinstant || receiverStats.flow_instant || receiverStats;
+      const parsedFlow = parseLibristFlow(flow, publisherKey, multipath);
+      if (parsedFlow) {
+        // Enrich with local-bridge extras (nacksPerSec / cname) when both schemas are present
+        return {
+          ...parsedFlow,
+          ...(typeof data.nacksPerSec === 'number' ? { nacksPerSec: data.nacksPerSec } : {}),
+          ...(typeof data.streamName === 'string' && !parsedFlow.streamName ? { streamName: data.streamName } : {}),
+        };
+      }
+    }
+  }
+
+  // 2. Local RIST Stats Bridge / Cloud RIST Telemetry JSON
+  // e.g. { protocol: "rist", connected: true, bitrateKbps: 4200, rttMs: 42, quality: 99, activeLinks: 2 }
+  if (typeof data.bitrateKbps === 'number' || typeof data.bitrate_kbps === 'number') {
+    const filterLower = (publisherKey || '').trim().toLowerCase();
+    const cname = typeof data.streamName === 'string'
+      ? data.streamName
+      : typeof data.cname === 'string'
+        ? data.cname
+        : undefined;
+    if (filterLower && cname && !cname.toLowerCase().includes(filterLower)) {
+      return { bitrateKbps: 0, connected: false, protocol: data.protocol === 'rist' ? 'rist' : undefined };
+    }
+    const kbps = Math.max(0, Math.round(Number(data.bitrateKbps ?? data.bitrate_kbps ?? 0)));
+    const rttRaw = data.rttMs ?? data.rtt_ms ?? data.rtt;
+    const rttMs = rttRaw !== null && rttRaw !== undefined && Number.isFinite(Number(rttRaw))
+      ? Math.max(0, Math.round(Number(rttRaw)))
+      : undefined;
+    const quality = typeof data.quality === 'number' && Number.isFinite(data.quality)
+      ? Math.max(0, Math.min(100, Math.round(data.quality)))
+      : undefined;
+    const activeLinks = typeof data.activeLinks === 'number' && Number.isFinite(data.activeLinks)
+      ? Math.max(0, Math.round(data.activeLinks))
+      : undefined;
+    const nacksPerSec = typeof data.nacksPerSec === 'number' && Number.isFinite(data.nacksPerSec)
+      ? Math.max(0, data.nacksPerSec)
+      : undefined;
+
+    return {
+      bitrateKbps: kbps,
+      ...(rttMs !== undefined ? { rttMs } : {}),
+      ...(quality !== undefined ? { quality } : {}),
+      ...(activeLinks !== undefined ? { activeLinks } : {}),
+      ...(nacksPerSec !== undefined ? { nacksPerSec } : {}),
+      ...(cname ? { streamName: cname } : {}),
+      protocol: data.protocol === 'rist' ? 'rist' : undefined,
+      connected: typeof data.connected === 'boolean' ? data.connected : kbps > 0,
+    };
+  }
+
+  // 3. librist `sender-stats` or standalone `peers` array
+  const senderStats = data['sender-stats'] || data.sender_stats || data.senderStats;
+  if (senderStats && typeof senderStats === 'object') {
+    const peer = senderStats.peer || senderStats;
+    const peers = Array.isArray(senderStats.peers) ? senderStats.peers : [peer];
+    const parsed = parseLibristFlow({ peers }, publisherKey, multipath);
+    if (parsed) return parsed;
+  }
+  if (Array.isArray(data.peers) && data.peers.length > 0) {
+    const parsed = parseLibristFlow({ peers: data.peers, stats: data.stats }, publisherKey, multipath);
+    if (parsed) return parsed;
+  }
+
+  // 3. Format: Belabox/SLS "sessions" (Standard SLS)
+  if (data.sessions && Array.isArray(data.sessions)) {
+    const session = publisherKey
+      ? data.sessions.find((s: any) => s.pub_id === publisherKey || s.cname === publisherKey)
+      : data.sessions[0];
+
+    if (session) {
+      const rawRate = Number(session.bitrate || session.bps || session.bandwidth || 0);
+      const kbps = rawRate > 20000 || session.bps || session.bandwidth ? Math.round(rawRate / 1000) : Math.round(rawRate);
+      return {
+        bitrateKbps: kbps,
+        ...(session.rtt !== undefined && session.rtt !== null ? { rttMs: Math.round(Number(session.rtt)) } : {}),
+        ...(typeof session.quality === 'number' ? { quality: Math.round(session.quality) } : {}),
+        ...(typeof session.activeLinks === 'number' ? { activeLinks: session.activeLinks } : {}),
+        connected: kbps > 0,
+      };
+    }
+  }
+
+  // 4. Format: SRS /api/v1/streams/ (`{ code: 0, streams: [{ name, publish: { active }, kbps: { recv_30s } }] }`)
+  if (Array.isArray(data.streams)) {
+    const stream = publisherKey
+      ? data.streams.find((s: any) => s.name === publisherKey || s.stream === publisherKey || s.key === publisherKey)
+      : data.streams.find((s: any) => s?.publish?.active) || data.streams[0];
+
+    if (stream) {
+      const kbps = Number(
+        stream?.kbps?.recv_30s ??
+        stream?.kbps?.recv ??
+        stream?.bitrate_kbps ??
+        stream?.bitrateKbps ??
+        stream?.bitrate ??
+        0
+      );
+      if (Number.isFinite(kbps)) {
+        const normalizedKbps = kbps > 50000 ? Math.round(kbps / 1000) : Math.round(kbps);
+        const rtt = stream.rtt ?? stream.rtt_ms ?? stream.ping;
+        return {
+          bitrateKbps: normalizedKbps,
+          ...(rtt !== undefined && rtt !== null ? { rttMs: Math.round(Number(rtt)) } : {}),
+          streamName: stream.name || stream.stream,
+          connected: stream?.publish?.active !== undefined ? Boolean(stream.publish.active) : normalizedKbps > 0,
+        };
+      }
+    }
+  }
+
+  // 5. Format: NOALBS /api/streams (Array of objects)
+  if (Array.isArray(data)) {
+    const stream = publisherKey
+      ? data.find((s: any) => s.name === publisherKey || s.key === publisherKey || s.cname === publisherKey)
+      : data[0];
+
+    if (stream) {
+      let rate = 0;
+      const bitrateVal = stream.bitrate ?? stream.bps ?? stream.bandwidth ?? stream.bitrate_kbit ?? stream.bitrate_kbps ?? 0;
+      const rateStr = String(bitrateVal);
+
+      if (rateStr.toLowerCase().includes('mbps')) {
+        rate = parseFloat(rateStr) * 1000;
+      } else if (rateStr.toLowerCase().includes('kbps')) {
+        rate = parseFloat(rateStr);
+      } else {
+        const num = parseFloat(rateStr) || 0;
+        rate = (stream.bps || stream.bandwidth || num > 50000) ? num / 1000 : num;
+      }
+
+      const rtt = stream.rtt ?? stream.rtt_ms ?? stream.ping;
+      return {
+        bitrateKbps: Math.round(rate),
+        ...(rtt !== undefined && rtt !== null ? { rttMs: Math.round(Number(rtt)) } : {}),
+        ...(typeof stream.quality === 'number' ? { quality: Math.round(stream.quality) } : {}),
+        connected: rate > 0,
+      };
+    }
+  }
+
+  // 6. Format: NOALBS / Belabox "publishers" object
+  if (data.publishers && typeof data.publishers === 'object') {
+    const pubKeys = Object.keys(data.publishers);
+    const pubKey = publisherKey && data.publishers[publisherKey]
+      ? publisherKey
+      : pubKeys[0];
+
+    const pub = data.publishers[pubKey];
+    if (pub && pub.connected !== false) {
+      const raw = Number(pub.bitrate || pub.bps || pub.bandwidth || 0);
+      const divisor = (pub.bps || pub.bandwidth || raw > 50000) ? 1000 : 1;
+      return {
+        bitrateKbps: Math.round(raw / divisor),
+        ...(pub.rtt !== undefined && pub.rtt !== null ? { rttMs: Math.round(Number(pub.rtt)) } : {}),
+        connected: raw > 0,
+      };
+    }
+  }
+
+  // 7. Format: Direct stream objects (e.g. { "bps": 5000000, "rtt": 20 } or { "bandwidth": 4500000, "rtt": 35 })
+  if (
+    data.bps !== undefined ||
+    data.bitrate !== undefined ||
+    data.bandwidth !== undefined ||
+    data.bw_video !== undefined ||
+    data.bitrate_kbit !== undefined
+  ) {
+    const rate = Number(data.bitrate ?? data.bps ?? data.bandwidth ?? data.bw_video ?? data.bitrate_kbit ?? 0);
+    const divisor = (data.bps !== undefined || data.bandwidth !== undefined || data.bw_video !== undefined || rate > 50000) ? 1000 : 1;
+    const rttRaw = data.rtt ?? data.rtt_ms ?? data.rttMs ?? data.ping;
+    return {
+      bitrateKbps: Math.max(0, Math.round(rate / divisor)),
+      ...(rttRaw !== undefined && rttRaw !== null && Number.isFinite(Number(rttRaw))
+        ? { rttMs: Math.round(Number(rttRaw)) }
+        : {}),
+      ...(typeof data.quality === 'number' ? { quality: Math.round(data.quality) } : {}),
+      connected: rate > 0,
+    };
+  }
+
+  // 8. Format: Nginx RTMP Stats (Deeply nested)
+  try {
+    if (data.rtmp && data.rtmp.server) {
+      const apps = Array.isArray(data.rtmp.server)
+        ? data.rtmp.server[0].application
+        : data.rtmp.server.application;
+
+      const appList = Array.isArray(apps) ? apps : [apps];
+      for (const app of appList) {
+        const streams = app.live ? (Array.isArray(app.live.stream) ? app.live.stream : [app.live.stream]) : [];
+        const stream = publisherKey
+          ? streams.find((s: any) => s.name === publisherKey)
+          : streams[0];
+
+        if (stream && (stream.bw_video || stream.bw_in)) {
+          return {
+            bitrateKbps: Math.round((Number(stream.bw_video || stream.bw_in) || 0) / 1024),
+            rttMs: 0,
+            connected: true,
+          };
+        }
+      }
+    }
+  } catch {
+    // Ignore nested parsing errors
+  }
+
+  return null;
+}
 
 export async function fetchBitrateStats(
   url: string,
-  publisherKey?: string
-): Promise<{ bitrateKbps: number; rttMs?: number } | null> {
+  publisherKey?: string,
+  options?: { silent?: boolean; timeoutMs?: number; multipath?: boolean }
+): Promise<BitrateStatsData | null> {
   if (!url) return null;
+
+  const normalizedUrl = /^https?:\/\//i.test(url.trim()) ? url.trim() : `http://${url.trim()}`;
 
   try {
     // Check health status before fetching
@@ -624,30 +1159,53 @@ export async function fetchBitrateStats(
     }
 
     const isBrowser = typeof window !== 'undefined';
-    const isHttps = url.startsWith('https://');
+    const isHttps = normalizedUrl.startsWith('https://');
+    const isLocalTarget = isLocalNetworkUrl(normalizedUrl);
+    const isLoopbackTarget = isLoopbackUrl(normalizedUrl);
+    const timeoutMs = options?.timeoutMs ?? (isLocalTarget ? 2500 : 4500);
+
     let hostname = '';
     try {
-      hostname = new URL(url).host;
+      hostname = new URL(normalizedUrl).host;
     } catch {}
 
-    // RESOURCE OPTIMIZATION:
-    // If we're on HTTPS and the target is HTTPS, try direct fetch first to save Vercel invocations/CPU.
-    // Remember CORS-blocked hosts for 60s so we don't pay double fetch failures,
-    // and never proxy direct HTTP 4xx/5xx responses (e.g. 404 when Belabox is offline) through Vercel!
-    let response;
-    let usedProxy = false;
-
+    let response: Response;
     const cacheBuster = `t=${Date.now()}`;
-    const directUrl = url.includes('?') ? `${url}&${cacheBuster}` : `${url}?${cacheBuster}`;
+    const directUrl = normalizedUrl.includes('?') ? `${normalizedUrl}&${cacheBuster}` : `${normalizedUrl}?${cacheBuster}`;
     const knownCorsBlocked = Boolean(hostname && (Date.now() - (corsBlockedHosts.get(hostname) || 0) < 60000));
 
-    if (isBrowser && isHttps && !knownCorsBlocked) {
+    if (isBrowser && isLocalTarget) {
+      // Local/LAN RIST or SRT stats endpoint (127.0.0.1, localhost, 192.168.x.x, 10.x.x.x, etc.):
+      // ALWAYS fetch directly from the browser / OBS Browser Source — never waste a Vercel proxy call!
+      try {
+        response = await fetchWithRetry(directUrl, {
+          timeout: timeoutMs,
+          headers: { Accept: 'application/json, text/plain, */*' },
+          mode: 'cors',
+          cache: 'no-store',
+        }, 0);
+      } catch (localErr) {
+        // If a LAN IP (e.g. http://192.168.1.50:8080/stats) failed from an https:// page due to Mixed Content / CORS,
+        // try routing through the local RIST bridge loopback proxy at http://127.0.0.1:4849/proxy
+        if (!isLoopbackTarget) {
+          const bridgeProxyUrl = `http://127.0.0.1:4849/proxy?url=${encodeURIComponent(normalizedUrl)}&${cacheBuster}`;
+          response = await fetchWithRetry(bridgeProxyUrl, {
+            timeout: 2500,
+            headers: { Accept: 'application/json, text/plain, */*' },
+            mode: 'cors',
+            cache: 'no-store',
+          }, 0);
+        } else {
+          throw localErr;
+        }
+      }
+    } else if (isBrowser && isHttps && !knownCorsBlocked) {
       let directHttpStatus = 0;
       try {
         response = await fetchWithRetry(directUrl, {
-          timeout: 4000,
-          headers: { 'Accept': 'application/json' },
-          mode: 'cors'
+          timeout: timeoutMs,
+          headers: { Accept: 'application/json, text/plain, */*' },
+          mode: 'cors',
         }, 0);
         directHttpStatus = response.status;
         if (!response.ok) {
@@ -661,32 +1219,36 @@ export async function fetchBitrateStats(
         if (hostname) {
           corsBlockedHosts.set(hostname, Date.now());
         }
-        const proxyUrl = `/api/bitrate?url=${encodeURIComponent(url)}&t=${Date.now()}`;
+        const proxyUrl = `/api/bitrate?url=${encodeURIComponent(normalizedUrl)}&${cacheBuster}`;
         response = await fetchWithRetry(proxyUrl, {
           timeout: 5000,
-          headers: { 'Accept': 'application/json', 'Cache-Control': 'no-cache', 'Pragma': 'no-cache' },
-          cache: 'no-store'
+          headers: { Accept: 'application/json, text/plain, */*', 'Cache-Control': 'no-cache', Pragma: 'no-cache' },
+          cache: 'no-store',
         }, 0);
-        usedProxy = true;
       }
     } else {
-      // Use proxy for HTTP, non-browser server calls, or cached CORS-blocked HTTPS hosts
+      // Use proxy for remote HTTP, non-browser server calls, or cached CORS-blocked HTTPS hosts
       const fetchUrl = isBrowser
-        ? `/api/bitrate?url=${encodeURIComponent(url)}&t=${Date.now()}`
+        ? `/api/bitrate?url=${encodeURIComponent(normalizedUrl)}&${cacheBuster}`
         : directUrl;
       response = await fetchWithRetry(fetchUrl, {
         timeout: 5000,
-        headers: { 'Accept': 'application/json', 'Cache-Control': 'no-cache', 'Pragma': 'no-cache' },
-        cache: 'no-store'
+        headers: { Accept: 'application/json, text/plain, */*', 'Cache-Control': 'no-cache', Pragma: 'no-cache' },
+        cache: 'no-store',
       }, 0);
-      usedProxy = true;
     }
 
     if (!response.ok) {
       throw new Error(`HTTP ${response.status}: ${response.statusText}`);
     }
 
-    const data = await response.json();
+    const rawText = await response.text();
+    let data: any;
+    try {
+      data = JSON.parse(rawText);
+    } catch {
+      data = { rawText, isRaw: true };
+    }
 
     // If the proxy returned an error object inside the 200 response
     if (data && data.error) {
@@ -696,123 +1258,21 @@ export async function fetchBitrateStats(
     // Record success
     recordApiSuccess('bitrate');
 
-    // --- PARSING LOGIC STRENGTHENED ---
-
-    // 1. Format: Belabox/SLS "sessions" (Standard SLS)
-    if (data.sessions && Array.isArray(data.sessions)) {
-      const session = publisherKey
-        ? data.sessions.find((s: any) => s.pub_id === publisherKey)
-        : data.sessions[0];
-
-      if (session) {
-        return {
-          bitrateKbps: Math.round((session.bitrate || session.bps || 0) / 1000),
-          rttMs: session.rtt
-        };
-      }
-    }
-
-    // 2. Format: NOALBS /api/streams (Array of objects)
-    if (Array.isArray(data)) {
-      const stream = publisherKey
-        ? data.find((s: any) => s.name === publisherKey || s.key === publisherKey)
-        : data[0];
-
-      if (stream) {
-        let rate = 0;
-        // Handle string bitrates like "5.2Mbps" or "5200Kbps"
-        const bitrateVal = stream.bitrate || stream.bps || stream.bitrate_kbit || 0;
-        const rateStr = String(bitrateVal);
-
-        if (rateStr.toLowerCase().includes('mbps')) {
-          rate = parseFloat(rateStr) * 1000;
-        } else if (rateStr.toLowerCase().includes('kbps')) {
-          rate = parseFloat(rateStr);
-        } else {
-          rate = parseFloat(rateStr) || 0;
-        }
-
-        return {
-          bitrateKbps: Math.round(rate),
-          rttMs: stream.rtt || stream.ping
-        };
-      }
-    }
-
-    // 3. Format: NOALBS "publishers" object (As seen in some older versions)
-    if (data.publishers && typeof data.publishers === 'object') {
-      const pubKeys = Object.keys(data.publishers);
-      const pubKey = publisherKey && data.publishers[publisherKey]
-        ? publisherKey
-        : pubKeys[0];
-
-      const pub = data.publishers[pubKey];
-      if (pub && pub.connected) {
-        return {
-          bitrateKbps: Math.round((pub.bitrate || pub.bps || 0) / (pub.bps ? 1000 : 1)),
-          rttMs: pub.rtt || 0
-        };
-      }
-    }
-
-    // 4. Format: Direct stream objects (e.g. { "bps": 5000000, "rtt": 20 })
-    if (data.bps || data.bitrate || data.bw_video) {
-      const rate = data.bitrate || data.bps || data.bw_video || data.bitrate_kbit;
-      // Nginx bw_video is often in bytes/sec
-      const divisor = (data.bps || data.bw_video) ? 1000 : 1;
-      return {
-        bitrateKbps: Math.round(Number(rate) / divisor),
-        rttMs: data.rtt || data.ping || 0
-      };
-    }
-
-    // 5. Format: Nginx RTMP Stats (Deeply nested)
-    try {
-      if (data.rtmp && data.rtmp.server) {
-        const apps = Array.isArray(data.rtmp.server)
-          ? data.rtmp.server[0].application
-          : data.rtmp.server.application;
-
-        const appList = Array.isArray(apps) ? apps : [apps];
-        for (const app of appList) {
-          const streams = app.live ? (Array.isArray(app.live.stream) ? app.live.stream : [app.live.stream]) : [];
-          const stream = publisherKey
-            ? streams.find((s: any) => s.name === publisherKey)
-            : streams[0];
-
-          if (stream && (stream.bw_video || stream.bw_in)) {
-            return {
-              bitrateKbps: Math.round((Number(stream.bw_video || stream.bw_in) || 0) / 1024),
-              rttMs: 0 // Nginx standard doesn't provide RTT
-            };
-          }
-        }
-      }
-    } catch (e) {
-      // Ignore nested parsing errors
-    }
-
-    return null;
+    return parseBitrateStatsPayload(data, publisherKey, { multipath: options?.multipath });
   } catch (error) {
     const errorMessage = error instanceof Error ? error.message : 'Unknown error';
 
-    // EXTREMELY VISIBLE LOG FOR F12 DEBUGGING
-    console.error(
-      '%c📡 BITRATE ERROR %c\n' +
-      'Status: Failed to fetch stream stats\n' +
-      'Reason: ' + errorMessage + '\n\n' +
-      'Troubleshooting Checklist:\n' +
-      '1. 🔴 IS YOUR STREAM LIVE? Stats are usually only available while you are streaming.\n' +
-      '2. 🌐 Reachability: Check if your stats URL is accessible from your network.\n' +
-      '3. 🔑 Publisher Key: Ensure your Publisher Key matches your "Stream ID" in Belabox.\n' +
-      '4. 🏗️ Nginx Setup: If using Nginx NOALBS, ensure "rtmp_stat_format json" is enabled.\n' +
-      '5. 🔄 Ports: Try ports 80, 8080, or 8181 in your .env.local.',
-      'background: #D0021B; color: white; font-weight: bold; padding: 4px 8px; border-radius: 4px;',
-      'color: #D0021B; font-weight: 500;'
-    );
-
-    ApiLogger.error('bitrate', 'Failed to fetch bitrate stats', error);
-    recordApiFailure('bitrate', errorMessage);
+    if (!options?.silent) {
+      const now = Date.now();
+      if (now - lastBitrateErrorLogAt > 15000) {
+        lastBitrateErrorLogAt = now;
+        console.warn(`[📡 Bitrate] Could not reach ${normalizedUrl}: ${errorMessage}`);
+      }
+      ApiLogger.warn('bitrate', 'Failed to fetch bitrate stats', { url: normalizedUrl, error: errorMessage });
+      if (!isLocalNetworkUrl(normalizedUrl)) {
+        recordApiFailure('bitrate', errorMessage);
+      }
+    }
     return null;
   }
 }

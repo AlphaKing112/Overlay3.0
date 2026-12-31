@@ -14,6 +14,7 @@ import {
   isCloudUnreachableObsUrl
 } from '@/lib/obs-helper';
 import { fetchBitrateStats } from '@/utils/api-utils';
+import { fetchActiveIngestStats, formatIngestLabel } from '@/lib/ingest-stats';
 import { calculateDistanceProgress } from '@/utils/location-utils';
 import { parseClipCommandInput } from '@/utils/twitch-clips';
 import { CommandConfigItem, DEFAULT_NOALBS_COMMANDS } from '@/types/settings';
@@ -141,18 +142,93 @@ export async function POST(req: NextRequest) {
 
     const cmdName = normalizedCmdName;
 
-    // 1. !bitrate or !b
-    if (cmdName === '!bitrate' || cmdName === '!b') {
-      let stats: { bitrateKbps: number; rttMs?: number } | null = null;
-      if (settings.belaboxPublisherKey) {
+    // Helper to load fresh cloud-mirrored RIST telemetry (for local PC RIST bridge users)
+    const getFreshCloudRistTelemetry = async () => {
+      const now = Date.now();
+      let ristTel: any = (typeof globalThis !== 'undefined' ? (globalThis as any).__cachedRistTelemetry : null);
+      if (!ristTel || now - (ristTel.updatedAt || 0) > 18000) {
         try {
-          stats = await fetchBitrateStats(`https://stats.srt.belabox.net/${settings.belaboxPublisherKey}`, settings.belaboxPublisherKey);
+          const kvRist = await kv.get<any>('rist_telemetry');
+          if (kvRist && typeof kvRist === 'object') {
+            ristTel = kvRist;
+          }
+        } catch {}
+      }
+      if (ristTel && typeof ristTel.updatedAt === 'number' && now - ristTel.updatedAt <= 20000) {
+        return ristTel;
+      }
+      return null;
+    };
+
+    // 1. !bitrate, !b, or !rist
+    if (cmdName === '!bitrate' || cmdName === '!b' || cmdName === '!rist') {
+      const forceRist = cmdName === '!rist';
+      let stats: {
+        bitrateKbps: number;
+        rttMs?: number;
+        protocol?: 'belabox' | 'rist';
+        quality?: number;
+        activeLinks?: number;
+      } | null = null;
+
+      // 1a. Prefer fresh liveIngest passed directly from the OBS PC overlay
+      if (body.liveIngest && typeof body.liveIngest.bitrateKbps === 'number' && body.liveIngest.bitrateKbps > 0) {
+        if (!forceRist || body.liveIngest.protocol === 'rist') {
+          stats = {
+            bitrateKbps: Math.round(body.liveIngest.bitrateKbps),
+            rttMs: typeof body.liveIngest.rttMs === 'number' ? body.liveIngest.rttMs : undefined,
+            protocol: body.liveIngest.protocol === 'rist' ? 'rist' : 'belabox',
+            quality: typeof body.liveIngest.quality === 'number' ? body.liveIngest.quality : undefined,
+            activeLinks: typeof body.liveIngest.activeLinks === 'number' ? body.liveIngest.activeLinks : undefined,
+          };
+        }
+      }
+
+      // 1b. Check cloud-mirrored RIST telemetry (covers local IP RIST bridge setups on Vercel!)
+      if (!stats && (forceRist || settings.bitrateSourceMode === 'rist' || settings.bitrateSourceMode !== 'belabox')) {
+        const cloudRist = await getFreshCloudRistTelemetry();
+        if (cloudRist && cloudRist.connected && cloudRist.bitrateKbps > 0) {
+          stats = {
+            bitrateKbps: Math.round(cloudRist.bitrateKbps),
+            rttMs: typeof cloudRist.rttMs === 'number' ? cloudRist.rttMs : undefined,
+            protocol: 'rist',
+            quality: typeof cloudRist.quality === 'number' ? cloudRist.quality : undefined,
+            activeLinks: typeof cloudRist.activeLinks === 'number' ? cloudRist.activeLinks : undefined,
+          };
+        }
+      }
+
+      // 1c. Poll configured public Belabox / RIST stats endpoints
+      if (!stats) {
+        try {
+          const querySettings = forceRist ? { ...settings, bitrateSourceMode: 'rist' as const } : settings;
+          const active = await fetchActiveIngestStats(querySettings, { allowCloudRistFallback: false, silent: true });
+          if (active && active.bitrateKbps > 0) {
+            stats = {
+              bitrateKbps: active.bitrateKbps,
+              rttMs: active.rttMs,
+              protocol: active.protocol,
+              quality: active.quality,
+              activeLinks: active.activeLinks,
+            };
+          }
         } catch {}
       }
 
-      if (!stats) {
-        const telemetry = (typeof globalThis !== 'undefined' ? (globalThis as any).__cachedObsTelemetry : null);
-        if (telemetry && telemetry.outputBitrateKbps) {
+      // 1d. Fallback to OBS telemetry ingest or output bitrate
+      if (!stats && !forceRist) {
+        const telemetry =
+          (typeof globalThis !== 'undefined' ? (globalThis as any).__cachedObsTelemetry : null) ||
+          (await kv.get<any>('obs_telemetry').catch(() => null));
+        if (telemetry && typeof telemetry.ingestBitrateKbps === 'number' && telemetry.ingestBitrateKbps > 0) {
+          stats = {
+            bitrateKbps: telemetry.ingestBitrateKbps,
+            rttMs: telemetry.ingestRttMs,
+            protocol: telemetry.ingestProtocol,
+            quality: telemetry.ingestQuality,
+            activeLinks: telemetry.ingestActiveLinks,
+          };
+        } else if (telemetry && telemetry.outputBitrateKbps) {
           stats = { bitrateKbps: telemetry.outputBitrateKbps };
         }
       }
@@ -166,11 +242,17 @@ export async function POST(req: NextRequest) {
           ? '🟠 Degraded'
           : '🔴 Offline';
 
+        const protoPrefix = stats.protocol ? `[${formatIngestLabel(stats.protocol)}] ` : '';
         const rttStr = stats.rttMs !== undefined ? ` | RTT: ${stats.rttMs}ms` : '';
-        const msg = `📡 Current Bitrate: ${stats.bitrateKbps.toLocaleString()} kbps${rttStr} | Stream Health: ${health}`;
+        const qualStr = stats.quality !== undefined && stats.protocol === 'rist' ? ` | Quality: ${stats.quality}%` : '';
+        const linkStr = stats.activeLinks && stats.activeLinks > 1 ? ` | ${stats.activeLinks} Links` : '';
+        const msg = `📡 ${protoPrefix}Current Bitrate: ${stats.bitrateKbps.toLocaleString()} kbps${rttStr}${qualStr}${linkStr} | Stream Health: ${health}`;
         return NextResponse.json({ success: true, message: msg, stats });
       } else {
-        return NextResponse.json({ success: true, message: '📡 Bitrate: No active stream telemetry received or stream is offline.' });
+        const noDataMsg = forceRist
+          ? '🟣 RIST: No active RIST stream telemetry received or stream is offline.'
+          : '📡 Bitrate: No active stream telemetry received or stream is offline.';
+        return NextResponse.json({ success: true, message: noDataMsg });
       }
     }
 
@@ -283,7 +365,9 @@ export async function POST(req: NextRequest) {
         try {
           const obs = await connectObs();
           try {
-            fixResult = await safeObsFixFeed(obs, liveScene);
+            fixResult = await safeObsFixFeed(obs, liveScene, {
+              streamSourceName: settings.ristObsSourceName || undefined,
+            });
           } finally {
             await disconnectObsSafely(obs);
           }
@@ -315,7 +399,7 @@ export async function POST(req: NextRequest) {
                 (s?.kind === 'ffmpeg_source' ||
                   s?.kind === 'vlc_source' ||
                   s?.kind === 'irl_source' ||
-                  /bela|belabox|srt|feed/i.test(String(s?.name || '')))
+                  /bela|belabox|srt|rist|feed/i.test(String(s?.name || '')))
             )
             .map((s: any) => String(s.name))
         : [];

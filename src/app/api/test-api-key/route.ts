@@ -4,9 +4,11 @@ import { isSafeExternalUrl } from '@/lib/ssrf';
 import { loadLatestOverlaySettings } from '@/lib/server-settings-store';
 import { API_KEYS } from '@/utils/overlay-constants';
 
+import { parseBitrateStatsPayload } from '@/utils/api-utils';
+
 export const dynamic = 'force-dynamic';
 
-type TestProvider = 'rtirl' | 'locationiq' | 'openweathermap' | 'pulsoid' | 'belabox' | 'twitch';
+type TestProvider = 'rtirl' | 'locationiq' | 'openweathermap' | 'pulsoid' | 'belabox' | 'rist' | 'twitch';
 
 async function fetchWithTimeout(url: string, init?: RequestInit, timeoutMs = 5000): Promise<Response> {
   const controller = new AbortController();
@@ -178,6 +180,59 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({
         success: true,
         message: `✅ Connected to Belabox stats!${pubCount !== null ? ` (${pubCount} active feed${pubCount === 1 ? '' : 's'})` : ''}`,
+      });
+    }
+
+    if (provider === 'rist') {
+      const rawUrl = rawValue || (settings?.ristStatsUrl || '').trim();
+      if (!rawUrl) {
+        return NextResponse.json({ success: false, message: 'Enter a RIST Stats URL first (e.g. http://127.0.0.1:4849/stats).' });
+      }
+      const url = /^https?:\/\//i.test(rawUrl) ? rawUrl : `http://${rawUrl}`;
+      if (!isSafeExternalUrl(url, { allowHttp: true })) {
+        return NextResponse.json({
+          success: false,
+          message: 'ℹ️ Local/LAN RIST URLs are tested directly from your PC browser (not from cloud servers).',
+        }, { status: 400 });
+      }
+      const res = await fetchWithTimeout(url, {
+        headers: { Accept: 'application/json, text/plain, */*' },
+      });
+      if (res.status === 404) {
+        return NextResponse.json({
+          success: true,
+          message: '⏳ RIST stats host reached (404 right now — normal if stream is offline; verify while live).',
+        });
+      }
+      if (!res.ok) {
+        return NextResponse.json({
+          success: false,
+          message: `❌ RIST stats endpoint returned HTTP ${res.status}.`,
+        });
+      }
+      const text = await res.text();
+      let payload: any;
+      try {
+        payload = JSON.parse(text);
+      } catch {
+        payload = { rawText: text, isRaw: true };
+      }
+      const parsed = parseBitrateStatsPayload(payload, settings?.ristStreamName || '', {
+        multipath: settings?.ristMultipath !== false,
+      });
+      if (parsed) {
+        const rttPart = parsed.rttMs !== undefined ? `, RTT ${parsed.rttMs} ms` : '';
+        const linkPart = parsed.activeLinks ? `, ${parsed.activeLinks} link${parsed.activeLinks === 1 ? '' : 's'}` : '';
+        return NextResponse.json({
+          success: true,
+          message: parsed.bitrateKbps > 0
+            ? `✅ Connected to RIST stats! LIVE: ${parsed.bitrateKbps.toLocaleString()} kbps${rttPart}${linkPart}`
+            : `✅ Connected to RIST stats endpoint! (Currently standby / 0 kbps)`,
+        });
+      }
+      return NextResponse.json({
+        success: true,
+        message: '✅ Reached RIST stats URL (no active bitrate fields yet — start streaming to verify kbps).',
       });
     }
 

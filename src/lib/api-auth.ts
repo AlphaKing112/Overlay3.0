@@ -130,6 +130,7 @@ export const SENSITIVE_SETTINGS_KEYS = [
   'discordClipWebhookUrl',
   'discordPicWebhookUrl',
   'belaboxPublisherKey',
+  'ristStatsUrl',
   'rtirlPullKey',
   'locationIqKey',
   'openWeatherKey',

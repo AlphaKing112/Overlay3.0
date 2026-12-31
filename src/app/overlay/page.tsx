@@ -52,7 +52,8 @@ const {
   BITRATE_UPDATE_INTERVAL,
 } = TIMERS;
 import { distanceInMeters, calculateDistanceProgress } from '@/utils/location-utils';
-import { fetchWeatherAndTimezoneFromOpenWeatherMap, fetchLocationFromLocationIQ, fetchBitrateStats, type SunriseSunsetData, type WeatherData } from '@/utils/api-utils';
+import { fetchWeatherAndTimezoneFromOpenWeatherMap, fetchLocationFromLocationIQ, type SunriseSunsetData, type WeatherData } from '@/utils/api-utils';
+import { fetchActiveIngestStats, getIngestConfigSummary, formatIngestLabel, type IngestProtocol } from '@/lib/ingest-stats';
 import { buildWeatherWarnings } from '@/utils/weather-warnings';
 import { formatLocation, formatCountryName, type LocationData } from '@/utils/location-utils';
 import { getUrlDimensions, prepareEmbedIframeUrl, isSafeCustomUrl } from '@/utils/url-utils';
@@ -208,6 +209,14 @@ function OverlayPage() {
     currentBitrateRef.current = currentBitrate;
   }, [currentBitrate]);
   const [currentRtt, setCurrentRtt] = useState<number | null>(null);
+  const [activeIngestProtocol, setActiveIngestProtocol] = useState<IngestProtocol | null>(null);
+  const activeIngestRef = useRef<{
+    bitrateKbps: number | null;
+    rttMs: number | null;
+    protocol: IngestProtocol | null;
+    quality?: number;
+    activeLinks?: number;
+  }>({ bitrateKbps: null, rttMs: null, protocol: null });
 
   // OBS WebSocket for Overlay
   const obsRef = useRef<OBSWebSocket | null>(null);
@@ -2585,9 +2594,10 @@ function OverlayPage() {
 
               (async () => {
                 let fixRes: any = { success: false, sources: [] };
+                const fixOpts = { streamSourceName: seSettingsRef.current?.ristObsSourceName || undefined };
                 if (localObsRef.current) {
                   try {
-                    fixRes = await safeObsFixFeed(localObsRef.current, liveScene);
+                    fixRes = await safeObsFixFeed(localObsRef.current, liveScene, fixOpts);
                   } catch (err: any) {
                     fixRes = { success: false, error: err?.message || String(err) };
                   }
@@ -2604,7 +2614,7 @@ function OverlayPage() {
                         password: seSettingsRef.current.obsWebsocketPassword || '',
                         timeoutMs: 2500
                       },
-                      (tempObs) => safeObsFixFeed(tempObs, liveScene)
+                      (tempObs) => safeObsFixFeed(tempObs, liveScene, fixOpts)
                     );
                   } catch (connErr: any) {
                     OverlayLogger.warn(`On-demand OBS !fix connection failed: ${formatObsError(connErr)}`);
@@ -2739,8 +2749,8 @@ function OverlayPage() {
               return;
             }
 
-            // Stream & Scene Commands (!bitrate, !status, !switch, !ss, !live, !low, !offline, !brb, !starting, !ending, !privacy, !pause, !fix, !f, !trigger, !otrigger, !rtrigger, !autoswitch, etc.)
-            const noalbsCmds = ['!bitrate', '!b', '!status', '!switch', '!ss', '!live', '!low', '!offline', '!brb', '!starting', '!ending', '!privacy', '!pause', '!trigger', '!otrigger', '!rtrigger', '!autoswitch', '!rec', '!bbb', '!bbs', '!bbm', '!bbsensor', '!bbstart', '!bbstop', '!autostop', '!alias', '!help', '!noalbs', '!source', '!server', '!map', '!weather', '!time', '!distance', '!calories', '!dono'];
+            // Stream & Scene Commands (!bitrate, !b, !rist, !status, !switch, !ss, !live, !low, !offline, !brb, !starting, !ending, !privacy, !pause, !fix, !f, !trigger, !otrigger, !rtrigger, !autoswitch, etc.)
+            const noalbsCmds = ['!bitrate', '!b', '!rist', '!status', '!switch', '!ss', '!live', '!low', '!offline', '!brb', '!starting', '!ending', '!privacy', '!pause', '!trigger', '!otrigger', '!rtrigger', '!autoswitch', '!rec', '!bbb', '!bbs', '!bbm', '!bbsensor', '!bbstart', '!bbstop', '!autostop', '!alias', '!help', '!noalbs', '!source', '!server', '!map', '!weather', '!time', '!distance', '!calories', '!dono'];
             const firstCmdWord = lowerText.split(/\s+/)[0];
 
             // Commands with specialized dedicated handlers in overlay/page.tsx (do NOT proxy to switcher API)
@@ -2776,7 +2786,7 @@ function OverlayPage() {
                   sendPermError(firstCmdWord, cmdCfg.role);
                   return;
                 }
-                if (firstCmdWord === '!bitrate' || firstCmdWord === '!b' || firstCmdWord === '!status' || firstCmdWord === '!time' || firstCmdWord === '!weather') {
+                if (firstCmdWord === '!bitrate' || firstCmdWord === '!b' || firstCmdWord === '!rist' || firstCmdWord === '!status' || firstCmdWord === '!time' || firstCmdWord === '!weather') {
                   if (isCommandRateLimited(firstCmdWord, 4000)) return;
                 }
                 const formattedLocation = locationDisplayRef.current
@@ -2791,6 +2801,13 @@ function OverlayPage() {
                     user: senderUser,
                     isMod,
                     isBroadcaster,
+                    liveIngest: activeIngestRef.current.bitrateKbps !== null ? {
+                      bitrateKbps: activeIngestRef.current.bitrateKbps,
+                      rttMs: activeIngestRef.current.rttMs ?? undefined,
+                      protocol: activeIngestRef.current.protocol ?? undefined,
+                      quality: activeIngestRef.current.quality,
+                      activeLinks: activeIngestRef.current.activeLinks,
+                    } : undefined,
                     timeDisplay: timeDisplayRef.current?.time,
                     timeDate: timeDisplayRef.current?.date,
                     timezone: timezoneRef.current || (typeof Intl !== 'undefined' ? Intl.DateTimeFormat().resolvedOptions().timeZone : undefined),
@@ -4259,6 +4276,11 @@ function OverlayPage() {
             uptimeDurationMs: stream?.outputDuration,
             outputBytes: stream?.outputBytes,
             outputBitrateKbps,
+            ingestBitrateKbps: activeIngestRef.current.bitrateKbps ?? undefined,
+            ingestRttMs: activeIngestRef.current.rttMs ?? undefined,
+            ingestProtocol: activeIngestRef.current.protocol ?? undefined,
+            ingestQuality: activeIngestRef.current.quality,
+            ingestActiveLinks: activeIngestRef.current.activeLinks,
             droppedFrames,
             totalFrames,
             droppedFramesPercent,
@@ -4341,7 +4363,8 @@ function OverlayPage() {
         liveScene,
         delayMs: 6000,
         isLiveBitrate,
-        currentBitrate: currentBitrateRef.current ?? undefined
+        currentBitrate: currentBitrateRef.current ?? undefined,
+        streamSourceName: currentCfg.ristObsSourceName || undefined
       };
 
       // Direct execution on active local OBS WebSocket
@@ -4667,9 +4690,10 @@ function OverlayPage() {
       }
     };
 
-    // 1. Belabox Go-Live Check on Stream Start (always evaluated when starting check is active)
+    // 1. Ingest Go-Live Check on Stream Start (Belabox SRT or RIST — always evaluated when starting check is active)
     if (startingCheckStartRef.current > 0) {
       manualOverrideUntilRef.current = 0; // Clear any manual override during starting check
+      const ingestName = formatIngestLabel(activeIngestRef.current.protocol);
       const liveScene = (settings.obsLiveSceneName || 'live').trim().toLowerCase();
       // If OBS is already on the live scene, the transition already occurred!
       if (activeScene && (activeScene === liveScene || (activeScene.includes('live') && !activeScene.includes('vertical')))) {
@@ -4684,7 +4708,7 @@ function OverlayPage() {
 
       if (elapsedMs >= checkDurationMs) {
         startingCheckStartRef.current = 0;
-        appendObsLog('warn', `[scene-manager] Belabox did not go live within ${checkWindowSec}s check window. Switching to offline scene.`);
+        appendObsLog('warn', `[scene-manager] ${ingestName} did not go live within ${checkWindowSec}s check window. Switching to offline scene.`);
         const offlineTarget = settings.obsOfflineSceneName || 'offline';
         lastBitrateStateRef.current = 'offline';
         switchSceneViaApi(offlineTarget);
@@ -4694,22 +4718,22 @@ function OverlayPage() {
       const recThreshold = settings.obsRecoveryBitrateThreshold ?? 2000;
       const rttThreshold = settings.obsRttThreshold ?? 2500;
       const rttOk = !settings.rttTriggerEnabled || currentRtt === null || currentRtt < rttThreshold;
-      const isBelaboxLive = currentBitrate !== null && currentBitrate >= recThreshold && rttOk && !isStale;
+      const isIngestLive = currentBitrate !== null && currentBitrate >= recThreshold && rttOk && !isStale;
 
-      if (isBelaboxLive) {
+      if (isIngestLive) {
         const minDelayMs = (settings.obsStartingSceneMinDelaySeconds ?? 0) * 1000;
         if (elapsedMs >= minDelayMs) {
           startingCheckStartRef.current = 0;
           manualOverrideUntilRef.current = 0;
           lastBitrateStateRef.current = 'live';
           const targetLive = settings.obsLiveSceneName || 'live';
-          appendObsLog('success', `[scene-manager] Belabox is LIVE (${currentBitrate} kbps)! Switching from starting scene to '${targetLive}'.`);
+          appendObsLog('success', `[scene-manager] ${ingestName} is LIVE (${currentBitrate} kbps)! Switching from starting scene to '${targetLive}'.`);
           switchSceneViaApi(targetLive);
           return;
         }
       }
 
-      // Still checking Belabox on starting scene - NEVER auto-switch to offline or low
+      // Still checking ingest feed on starting scene - NEVER auto-switch to offline or low
       return;
     }
 
@@ -5916,23 +5940,20 @@ function OverlayPage() {
     };
   }, [currentBitrate, displayedBitrate, currentRtt, settings.bitrateDisplay, bitrateUpdateTimestamp, settings.lowBitrateThreshold, settings.criticalBitrateThreshold]);
 
-  // Periodic bitrate stats fetcher
+  // Periodic bitrate stats fetcher (supports Auto Belabox SRT + RIST, Belabox-only, or RIST-only)
   useEffect(() => {
-    const key = settings.belaboxPublisherKey;
-    const bitrateUrl = key ? `https://stats.srt.belabox.net/${key}` : '';
-    const publisherKey = ''; // We take the first stream from their personal stats page
+    const ingestCfg = getIngestConfigSummary(settings);
 
-    if (!bitrateUrl) {
-      console.warn('📡 Bitrate display is active but no Belabox URL is configured in settings or .env');
+    if (!ingestCfg.hasAnySource) {
+      console.warn('📡 Bitrate display is active but neither Belabox Publisher Key nor RIST Stats URL is configured in settings.');
       return;
     }
 
-    console.log('📡 Bitrate debugger: Periodic fetching started from', bitrateUrl);
-    if (publisherKey) {
-      console.log('📡 Bitrate debugger: Filtering for publisher key:', publisherKey);
-    } else {
-      console.log('📡 Bitrate debugger: No publisher key set, will use the first stream found.');
-    }
+    console.log(
+      `📡 Bitrate monitor started (mode=${ingestCfg.mode}` +
+      `${ingestCfg.belaboxUrl ? `, belabox=configured` : ''}` +
+      `${ingestCfg.ristUrl ? `, rist=${ingestCfg.ristUrl}` : ''})`
+    );
 
     let isActive = true;
     let isFetching = false;
@@ -5941,30 +5962,48 @@ function OverlayPage() {
     const fetchStats = async (force = false) => {
       if (!isActive || isFetching) return;
       const now = Date.now();
-      // When Belabox has been offline >= 3 consecutive checks, back off to 8s instead of hammering every 2.5s
-      if (!force && consecutiveBitrateFailuresRef.current >= 3 && now - lastFetchAt < 8000) {
+      // When ingest has been offline >= 3 consecutive checks, back off to 6s (local RIST) or 8s (remote)
+      const offlineBackoffMs = ingestCfg.hasRist && !ingestCfg.hasBelabox ? 5000 : 8000;
+      if (!force && consecutiveBitrateFailuresRef.current >= 3 && now - lastFetchAt < offlineBackoffMs) {
         return;
       }
       isFetching = true;
       lastFetchAt = now;
 
       try {
-        const stats = await fetchBitrateStats(bitrateUrl, publisherKey);
+        const stats = await fetchActiveIngestStats(settings, {
+          allowCloudRistFallback: true,
+          mirrorLocalRistToCloud: true,
+        });
 
         if (isActive) {
-          const isLive = stats && stats.bitrateKbps > 0;
+          const isLive = Boolean(stats && stats.bitrateKbps > 0);
 
-          if (isLive) {
-            // Success case - stream is LIVE
+          if (isLive && stats) {
             setCurrentBitrate(stats.bitrateKbps);
             setCurrentRtt(stats.rttMs ?? null);
+            setActiveIngestProtocol(stats.protocol);
+            activeIngestRef.current = {
+              bitrateKbps: stats.bitrateKbps,
+              rttMs: stats.rttMs ?? null,
+              protocol: stats.protocol,
+              quality: stats.quality,
+              activeLinks: stats.activeLinks,
+            };
             setBitrateUpdateTimestamp(Date.now());
             consecutiveBitrateFailuresRef.current = 0;
           } else {
-            // Failure or No Data - stream is OFFLINE
             consecutiveBitrateFailuresRef.current++;
             setCurrentBitrate(0);
             setCurrentRtt(null);
+            if (stats?.protocol) {
+              setActiveIngestProtocol(stats.protocol);
+            }
+            activeIngestRef.current = {
+              bitrateKbps: 0,
+              rttMs: null,
+              protocol: stats?.protocol ?? activeIngestRef.current.protocol,
+            };
             setBitrateUpdateTimestamp(Date.now());
           }
         }
@@ -5982,7 +6021,14 @@ function OverlayPage() {
       isActive = false;
       stopBitrateInterval();
     };
-  }, [settings.belaboxPublisherKey]);
+  }, [
+    settings.belaboxPublisherKey,
+    settings.belaboxUrl,
+    settings.bitrateSourceMode,
+    settings.ristStatsUrl,
+    settings.ristStreamName,
+    settings.ristMultipath,
+  ]);
 
   // Shared Bitrate JSX to avoid duplication
   // Handle Bitrate display visibility independently
@@ -6383,23 +6429,34 @@ function OverlayPage() {
 
         {/* Low Bitrate Alert Text (Slide up) */}
         {
-          settings.lowBitrateAlertFont !== 'disabled' && (
-            <div
-              className={`low-bitrate-alert-container ${bitrateDisplay && bitrateDisplay.warningLevel !== 'none' ? `active alert-${bitrateDisplay.warningLevel}` : ''}`}
-              style={{
-                transform: `translateX(calc(-50% + ${settings.lowBitrateAlertX || 0}px)) scale(${settings.lowBitrateAlertScale || 1})`,
-                left: '50%',
-                bottom: bitrateDisplay && bitrateDisplay.warningLevel !== 'none' ? `${40 + (settings.lowBitrateAlertY || 0)}px` : `${-300 + (settings.lowBitrateAlertY || 0)}px`
-              }}
-            >
-              <div className={`low-bitrate-alert-text-box font-theme-${settings.lowBitrateAlertFont || 'default'}`}>
-                {settings.lowBitrateAlertFont !== 'basic' && <span className="low-bitrate-warning-icon">⚠️</span>}
-                <span className="low-bitrate-warning-text">
-                  {settings.lowBitrateAlertFont === 'basic' ? 'Connection has low bitrate, please hold on...' : 'LOW BITRATE - PLEASE WAIT!'}
-                </span>
+          settings.lowBitrateAlertFont !== 'disabled' && (() => {
+            const defaultAlertText = settings.lowBitrateAlertFont === 'basic'
+              ? 'Connection has low bitrate, please hold on...'
+              : 'LOW BITRATE - PLEASE WAIT!';
+            const customLowText = (settings.lowBitrateAlertText || '').trim();
+            const customCriticalText = (settings.criticalBitrateAlertText || '').trim();
+            const alertMessage = bitrateDisplay?.warningLevel === 'red' && customCriticalText
+              ? customCriticalText
+              : (customLowText || defaultAlertText);
+
+            return (
+              <div
+                className={`low-bitrate-alert-container ${bitrateDisplay && bitrateDisplay.warningLevel !== 'none' ? `active alert-${bitrateDisplay.warningLevel}` : ''}`}
+                style={{
+                  transform: `translateX(calc(-50% + ${settings.lowBitrateAlertX || 0}px)) scale(${settings.lowBitrateAlertScale || 1})`,
+                  left: '50%',
+                  bottom: bitrateDisplay && bitrateDisplay.warningLevel !== 'none' ? `${40 + (settings.lowBitrateAlertY || 0)}px` : `${-300 + (settings.lowBitrateAlertY || 0)}px`
+                }}
+              >
+                <div className={`low-bitrate-alert-text-box font-theme-${settings.lowBitrateAlertFont || 'default'}`}>
+                  {settings.lowBitrateAlertFont !== 'basic' && <span className="low-bitrate-warning-icon">⚠️</span>}
+                  <span className="low-bitrate-warning-text">
+                    {alertMessage}
+                  </span>
+                </div>
               </div>
-            </div>
-          )
+            );
+          })()
         }
         {/* Calorie Tracker */}
         {/* Twitch Sub Goals */}
@@ -6647,7 +6704,8 @@ function OverlayPage() {
             }}>
               <h3 style={{ margin: '0 0 8px 0', borderBottom: '1px solid #0f0', paddingBottom: '5px', color: '#fff', fontSize: '14px' }}>📡 OBS Auto-Switch Debugger</h3>
               <div><strong style={{color:'#fff'}}>Ready:</strong> {(settings.obsAutoSwitchSceneToggle && settings.obsWebsocketUrl) ? '✅ YES' : '❌ NO'}</div>
-              <div><strong style={{color:'#fff'}}>Bitrate:</strong> <span style={{color: currentBitrate && currentBitrate > 0 ? '#0f0' : '#f44'}}>{currentBitrate === null ? 'null' : `${currentBitrate} kbps`}</span></div>
+              <div><strong style={{color:'#fff'}}>Ingest:</strong> <span style={{color:'#38bdf8'}}>{activeIngestProtocol ? formatIngestLabel(activeIngestProtocol) : (settings.bitrateSourceMode || 'auto').toUpperCase()}</span></div>
+              <div><strong style={{color:'#fff'}}>Bitrate:</strong> <span style={{color: currentBitrate && currentBitrate > 0 ? '#0f0' : '#f44'}}>{currentBitrate === null ? 'null' : `${currentBitrate} kbps`}{currentRtt !== null ? ` / ${currentRtt}ms` : ''}</span></div>
               <div><strong style={{color:'#fff'}}>Is Offline:</strong> <span style={{color: isOffline ? '#f44' : '#0f0'}}>{String(isOffline)}</span></div>
               <div><strong style={{color:'#fff'}}>Has Fetched:</strong> {String(hasFetched)}</div>
               <div><strong style={{color:'#fff'}}>Failures:</strong> {consecutiveBitrateFailuresRef.current}</div>

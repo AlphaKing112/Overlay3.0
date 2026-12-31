@@ -2,8 +2,15 @@
 
 import { useState, useEffect, useRef, useCallback, useMemo, memo, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { OverlaySettings, DEFAULT_OVERLAY_SETTINGS, CommandConfigItem, DEFAULT_NOALBS_COMMANDS } from '@/types/settings';
-import { fetchBitrateStats } from '@/utils/api-utils';
+import { OverlaySettings, DEFAULT_OVERLAY_SETTINGS, CommandConfigItem, DEFAULT_NOALBS_COMMANDS, type BitrateSourceMode } from '@/types/settings';
+import { fetchBitrateStats, isLocalNetworkUrl } from '@/utils/api-utils';
+import {
+  fetchActiveIngestStats,
+  getIngestConfigSummary,
+  formatIngestLabel,
+  DEFAULT_LOCAL_RIST_BRIDGE_URL,
+  type IngestProtocol,
+} from '@/lib/ingest-stats';
 import {
   safeObsSwitchScene,
   findMatchingObsScene,
@@ -165,7 +172,7 @@ function getSourceIcon(kind: string = '', name: string = ''): string {
   const k = (kind || '').toLowerCase();
   const n = (name || '').toLowerCase();
   if (k === 'browser_source' || /(chat|overlay|alert|widget|hud|botrix|streamelements)/i.test(n)) return '🌐';
-  if (k === 'ffmpeg_source' || k === 'vlc_source' || /(bela|belabox|srt|feed|stream|irl)/i.test(n)) return '📡';
+  if (k === 'ffmpeg_source' || k === 'vlc_source' || /(bela|belabox|srt|rist|feed|stream|irl)/i.test(n)) return '📡';
   if (k.includes('monitor') || k.includes('display') || /(display|screen|desktop|monitor)/i.test(n)) return '🖥️';
   if (k.includes('window') || /(window|app|game)/i.test(n)) return '🪟';
   if (k.includes('dshow') || k.includes('video_capture') || /(cam|camera|webcam|c920|facecam)/i.test(n)) return '📷';
@@ -183,7 +190,7 @@ function getSourceKindBadge(kind: string = '', name: string = ''): { label: stri
   if (k === 'browser_source' || /(chat|overlay|alert|widget)/i.test(n)) {
     return { label: 'Browser', color: '#c084fc', bg: 'rgba(192, 132, 252, 0.12)' };
   }
-  if (k === 'ffmpeg_source' || k === 'vlc_source' || /(bela|belabox|srt)/i.test(n)) {
+  if (k === 'ffmpeg_source' || k === 'vlc_source' || /(bela|belabox|srt|rist)/i.test(n)) {
     return { label: 'Media Stream', color: '#38bdf8', bg: 'rgba(56, 189, 248, 0.12)' };
   }
   if (k.includes('monitor') || k.includes('display') || /(display|monitor)/i.test(n)) {
@@ -222,6 +229,11 @@ function LowBitrateContent() {
   // Bitrate and Stream Telemetry State
   const [currentBitrate, setCurrentBitrate] = useState<number | null>(null);
   const [currentRtt, setCurrentRtt] = useState<number | null>(null);
+  const [activeIngestProtocol, setActiveIngestProtocol] = useState<IngestProtocol | null>(null);
+  const [ingestQuality, setIngestQuality] = useState<number | null>(null);
+  const [ingestActiveLinks, setIngestActiveLinks] = useState<number | null>(null);
+  const [ristTestLoading, setRistTestLoading] = useState<boolean>(false);
+  const [ristTestResult, setRistTestResult] = useState<{ success: boolean; message: string } | null>(null);
   const [bitrateHistory, setBitrateHistory] = useState<number[]>([]);
   const [obsConnected, setObsConnected] = useState<boolean>(false);
   const [currentScene, setCurrentScene] = useState<string>('');
@@ -1048,10 +1060,15 @@ function LowBitrateContent() {
     const isAutoSwitchActive = Boolean(settings.obsAutoSwitchSceneToggle);
 
     if (isCheckingStartingBelabox) {
+      const checkLabel = activeIngestProtocol === 'rist'
+        ? 'RIST'
+        : activeIngestProtocol === 'belabox'
+          ? 'BELABOX'
+          : (settings.bitrateSourceMode === 'rist' ? 'RIST' : 'STREAM');
       return {
-        badgeText: `⏱️ CHECKING BELABOX (${startingCheckRemainingSeconds}s)`,
+        badgeText: `⏱️ CHECKING ${checkLabel} (${startingCheckRemainingSeconds}s)`,
         shortBadge: `⏱️ CHECKING (${startingCheckRemainingSeconds}s)`,
-        subText: `Waiting for feed to go live (${startingCheckRemainingSeconds}s left)`,
+        subText: `Waiting for ${checkLabel} feed to go live (${startingCheckRemainingSeconds}s left)`,
         color: '#c084fc',
         bg: 'rgba(168, 85, 247, 0.2)',
         border: 'rgba(192, 132, 252, 0.4)',
@@ -1207,7 +1224,7 @@ function LowBitrateContent() {
       progressBarColor: isObsOnline ? '#38bdf8' : 'rgba(255, 255, 255, 0.3)',
       stateKey: 'IDLE'
     };
-  }, [currentScene, autoSwitchState, isCheckingStartingBelabox, startingCheckRemainingSeconds, settings, isObsOnline]);
+  }, [currentScene, autoSwitchState, isCheckingStartingBelabox, startingCheckRemainingSeconds, settings, isObsOnline, activeIngestProtocol]);
 
   // Dedicated 1-second countdown ticker for Belabox starting check UI
   useEffect(() => {
@@ -1954,17 +1971,20 @@ function LowBitrateContent() {
     }
   };
 
-  // 6. Execute Fix Feed (!fix) — In-place Belabox/media source reconnect, ZERO scene changes!
+  // 6. Execute Fix Feed (!fix) — In-place Belabox/RIST media source reconnect, ZERO scene changes!
   const handleFixFeed = async () => {
     setIsFixingFeed(true);
     const liveScene = currentScene || settings.obsLiveSceneName || 'live';
     setLastSwitchLog(`🔧 Reconnecting stream sources on air ("${liveScene}")...`);
-    showToast(`🔧 Reconnecting Belabox & stream sources on active scene...`, 'info');
+    showToast(`🔧 Reconnecting stream sources (Belabox / RIST) on active scene...`, 'info');
 
     let executedDirectly = false;
     if (localObsRef.current) {
       try {
-        const res = await safeObsStreamControlResult(localObsRef.current, 'fix', { liveScene });
+        const res = await safeObsStreamControlResult(localObsRef.current, 'fix', {
+          liveScene,
+          streamSourceName: settings.ristObsSourceName || undefined,
+        });
         if (res.success) {
           executedDirectly = true;
           showToast(res.message || 'Stream feed fixed successfully!', 'success');
@@ -2254,7 +2274,8 @@ function LowBitrateContent() {
     safeObsStreamControlResult(localObsRef.current, signal.action, {
       refreshScene: currentCfg.obsRefreshSceneName || 'refresh',
       liveScene: currentSceneRef.current || currentCfg.obsLiveSceneName || 'live',
-      delayMs: 6000
+      delayMs: 6000,
+      streamSourceName: currentCfg.ristObsSourceName || undefined,
     }).then((res) => {
       if (res.success) {
         refreshObsScenes();
@@ -2271,15 +2292,33 @@ function LowBitrateContent() {
       const currentSettings = settingsRef.current;
       let bitrate = 0;
       let rtt: number | null = null;
+      let detectedProtocol: IngestProtocol | null = null;
+      let detectedQuality: number | null = null;
+      let detectedLinks: number | null = null;
 
-      // Fetch bitrate from Belabox or fallback
-      if (currentSettings.belaboxPublisherKey) {
+      const ingestCfg = getIngestConfigSummary(currentSettings);
+
+      // Fetch bitrate from active ingest source (Auto Belabox + RIST, Belabox-only, or RIST-only)
+      if (ingestCfg.hasAnySource || currentSettings.bitrateSourceMode !== 'belabox') {
         try {
-          const stats = await fetchBitrateStats(`https://stats.srt.belabox.net/${currentSettings.belaboxPublisherKey}`, currentSettings.belaboxPublisherKey);
+          const stats = await fetchActiveIngestStats(currentSettings, {
+            allowCloudRistFallback: true,
+            mirrorLocalRistToCloud: Boolean(localObsRef.current),
+          });
           if (stats) {
             bitrate = stats.bitrateKbps || 0;
             if (stats.rttMs !== undefined) rtt = stats.rttMs;
-            belaboxFetchFailuresRef.current = 0;
+            detectedProtocol = stats.protocol;
+            if (stats.quality !== undefined) detectedQuality = stats.quality;
+            if (stats.activeLinks !== undefined) detectedLinks = stats.activeLinks;
+            if (bitrate > 0) {
+              belaboxFetchFailuresRef.current = 0;
+            } else {
+              belaboxFetchFailuresRef.current++;
+              if (belaboxFetchFailuresRef.current < 3 && currentBitrateRef.current !== null && currentBitrateRef.current > 0) {
+                bitrate = currentBitrateRef.current;
+              }
+            }
           } else {
             belaboxFetchFailuresRef.current++;
             if (belaboxFetchFailuresRef.current < 3 && currentBitrateRef.current !== null && currentBitrateRef.current > 0) {
@@ -2292,10 +2331,18 @@ function LowBitrateContent() {
             bitrate = currentBitrateRef.current;
           }
         }
-      } else {
-        const telBitrate = telemetryRef.current?.outputBitrateKbps;
+      }
+
+      // Fallback to cloud OBS telemetry ingest stats if direct/local stats are unavailable (e.g. viewing remotely)
+      if (bitrate === 0 && !ingestCfg.hasAnySource) {
+        const telIngest = telemetryRef.current?.ingestBitrateKbps;
+        const telBitrate = telIngest !== undefined ? telIngest : telemetryRef.current?.outputBitrateKbps;
         if (telBitrate) {
           bitrate = telBitrate;
+          if (telemetryRef.current?.ingestRttMs !== undefined) rtt = telemetryRef.current.ingestRttMs;
+          if (telemetryRef.current?.ingestProtocol) detectedProtocol = telemetryRef.current.ingestProtocol;
+          if (telemetryRef.current?.ingestQuality !== undefined) detectedQuality = telemetryRef.current.ingestQuality;
+          if (telemetryRef.current?.ingestActiveLinks !== undefined) detectedLinks = telemetryRef.current.ingestActiveLinks;
         }
       }
 
@@ -2303,11 +2350,17 @@ function LowBitrateContent() {
 
       setCurrentBitrate(prev => prev === bitrate ? prev : bitrate);
       setCurrentRtt(prev => prev === rtt ? prev : rtt);
+      if (detectedProtocol) {
+        setActiveIngestProtocol(prev => prev === detectedProtocol ? prev : detectedProtocol);
+      }
+      setIngestQuality(prev => prev === detectedQuality ? prev : detectedQuality);
+      setIngestActiveLinks(prev => prev === detectedLinks ? prev : detectedLinks);
       setBitrateHistory(prev => [...prev.slice(-59), bitrate]);
 
       const curScene = (currentSceneRef.current || '').trim().toLowerCase();
+      const activeIngestLabel = formatIngestLabel(detectedProtocol);
 
-      // 1. Belabox Go-Live Check on Stream Start (Runs immediately, never blocked by toggles or special scene pause)
+      // 1. Ingest Go-Live Check on Stream Start (Belabox SRT or RIST — never blocked by toggles or special scene pause)
       if (startingCheckStartRef.current > 0) {
         manualOverrideUntilRef.current = 0; // Clear any manual override during starting check
 
@@ -2335,18 +2388,18 @@ function LowBitrateContent() {
           setIsCheckingStartingBelabox(false);
           setStartingCheckRemainingSeconds(0);
           setAutoSwitchState('OFFLINE');
-          setLastSwitchLog(`[${new Date().toLocaleTimeString()}] ⏹️ Belabox did not go live within ${checkWindowSec}s. Switching to offline scene.`);
-          switchScene(offlineScene, `Belabox did not go live within check window (${checkWindowSec}s)`);
-          showToast(`Belabox did not go live within ${Math.round(checkWindowSec / 60)} min. Switched to '${offlineScene}'.`, 'info');
+          setLastSwitchLog(`[${new Date().toLocaleTimeString()}] ⏹️ ${activeIngestLabel} did not go live within ${checkWindowSec}s. Switching to offline scene.`);
+          switchScene(offlineScene, `${activeIngestLabel} did not go live within check window (${checkWindowSec}s)`);
+          showToast(`${activeIngestLabel} did not go live within ${Math.round(checkWindowSec / 60)} min. Switched to '${offlineScene}'.`, 'info');
           return;
         }
 
         const recThreshold = currentSettings.obsRecoveryBitrateThreshold ?? 2000;
         const rttThreshold = currentSettings.obsRttThreshold ?? 2500;
         const rttOk = !currentSettings.rttTriggerEnabled || rtt === null || rtt < rttThreshold;
-        const isBelaboxLive = bitrate !== null && bitrate >= recThreshold && rttOk;
+        const isIngestLive = bitrate !== null && bitrate >= recThreshold && rttOk;
 
-        if (isBelaboxLive) {
+        if (isIngestLive) {
           const minDelayMs = (currentSettings.obsStartingSceneMinDelaySeconds ?? 0) * 1000;
           if (elapsedMs >= minDelayMs) {
             startingCheckStartRef.current = 0;
@@ -2354,13 +2407,13 @@ function LowBitrateContent() {
             setStartingCheckRemainingSeconds(0);
             manualOverrideUntilRef.current = 0;
             setAutoSwitchState('LIVE');
-            switchScene(liveScene, `Belabox is LIVE (${bitrate} kbps)! Transitioned from starting scene`);
-            showToast(`Belabox is LIVE! Switched to '${liveScene}'`, 'success');
+            switchScene(liveScene, `${activeIngestLabel} is LIVE (${bitrate} kbps)! Transitioned from starting scene`);
+            showToast(`${activeIngestLabel} is LIVE! Switched to '${liveScene}'`, 'success');
             return;
           }
         }
 
-        // Still checking Belabox on starting scene, do not auto-switch to low or offline
+        // Still checking ingest feed on starting scene, do not auto-switch to low or offline
         return;
       }
 
@@ -3075,7 +3128,7 @@ function LowBitrateContent() {
                 }}
               >
                 <div style={{ fontSize: '0.75rem', color: 'rgba(255, 255, 255, 0.5)', textTransform: 'uppercase', marginBottom: '4px' }}>
-                  Current Ingest
+                  Current Ingest {activeIngestProtocol ? `(${activeIngestProtocol === 'rist' ? 'RIST' : 'SRT'})` : ''}
                 </div>
                 <div style={{ fontSize: '1.4rem', fontWeight: 700, color: currentBitrate && currentBitrate > 0 ? '#38bdf8' : '#ef4444' }}>
                   {currentBitrate !== null ? `${currentBitrate.toLocaleString()} kbps` : 'OFFLINE'}
@@ -4035,12 +4088,33 @@ function LowBitrateContent() {
 
             {/* Ingest Bitrate & RTT */}
             <div style={{ background: 'rgba(255, 255, 255, 0.03)', border: '1px solid rgba(255, 255, 255, 0.08)', borderRadius: '10px', padding: '14px 16px' }}>
-              <div style={{ fontSize: '0.75rem', color: 'rgba(255, 255, 255, 0.5)', textTransform: 'uppercase' }}>Ingest Bitrate & RTT</div>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                <div style={{ fontSize: '0.75rem', color: 'rgba(255, 255, 255, 0.5)', textTransform: 'uppercase' }}>Ingest Bitrate & RTT</div>
+                <span style={{
+                  fontSize: '0.68rem',
+                  fontWeight: 700,
+                  padding: '2px 7px',
+                  borderRadius: '999px',
+                  background: activeIngestProtocol === 'rist' ? 'rgba(168, 85, 247, 0.22)' : 'rgba(56, 189, 248, 0.16)',
+                  color: activeIngestProtocol === 'rist' ? '#d8b4fe' : '#7dd3fc',
+                  border: `1px solid ${activeIngestProtocol === 'rist' ? 'rgba(168, 85, 247, 0.45)' : 'rgba(56, 189, 248, 0.35)'}`,
+                }}>
+                  {activeIngestProtocol === 'rist'
+                    ? `RIST${ingestActiveLinks && ingestActiveLinks > 1 ? ` · ${ingestActiveLinks} Links` : ''}`
+                    : activeIngestProtocol === 'belabox'
+                      ? 'BELABOX SRT'
+                      : (settings.bitrateSourceMode || 'auto').toUpperCase()}
+                </span>
+              </div>
               <div style={{ fontSize: '1.25rem', fontWeight: 800, color: currentBitrate && currentBitrate > (settings.obsLowBitrateThreshold || 1100) ? '#4ade80' : currentBitrate && currentBitrate > (settings.obsOfflineBitrateThreshold || 400) ? '#f59e0b' : '#ef4444', marginTop: '4px' }}>
                 {currentBitrate !== null ? `${currentBitrate.toLocaleString()} kbps` : 'OFFLINE'}
               </div>
               <div style={{ fontSize: '0.75rem', color: currentRtt !== null && currentRtt >= (settings.obsRttThreshold ?? 2500) ? '#f87171' : '#38bdf8', marginTop: '2px', fontWeight: 600 }}>
-                {currentRtt !== null ? `RTT: ${currentRtt} ms (Trigger: ${settings.obsRttThreshold ?? 2500}ms)` : 'Belabox / SRT Ingest'}
+                {currentRtt !== null
+                  ? `RTT: ${currentRtt} ms (Trigger: ${settings.obsRttThreshold ?? 2500}ms)${ingestQuality !== null && activeIngestProtocol === 'rist' ? ` · Q ${ingestQuality}%` : ''}`
+                  : activeIngestProtocol === 'rist'
+                    ? `RIST Ingest${ingestQuality !== null ? ` · Quality ${ingestQuality}%` : ''}`
+                    : 'Belabox SRT / RIST Ingest'}
               </div>
             </div>
 
@@ -5675,6 +5749,247 @@ function LowBitrateContent() {
             
             {/* COLUMN 1: Triggers & Target Scenes */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+
+              {/* CARD 0: Stream Ingest Source (Belabox SRT & RIST) */}
+              <div style={{ background: '#0e121b', border: '1px solid rgba(168, 85, 247, 0.28)', borderRadius: '12px', padding: '22px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px', flexWrap: 'wrap', gap: '8px' }}>
+                  <h3 style={{ fontSize: '1.1rem', fontWeight: 700, margin: 0, color: '#fff', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <span>📡 Stream Ingest Source (Belabox &amp; RIST)</span>
+                  </h3>
+                  <span style={{
+                    fontSize: '0.74rem',
+                    fontWeight: 700,
+                    padding: '3px 9px',
+                    borderRadius: '999px',
+                    background: activeIngestProtocol === 'rist' ? 'rgba(168, 85, 247, 0.2)' : 'rgba(56, 189, 248, 0.16)',
+                    color: activeIngestProtocol === 'rist' ? '#d8b4fe' : '#7dd3fc',
+                    border: `1px solid ${activeIngestProtocol === 'rist' ? 'rgba(168, 85, 247, 0.45)' : 'rgba(56, 189, 248, 0.35)'}`,
+                  }}>
+                    Active: {activeIngestProtocol ? formatIngestLabel(activeIngestProtocol) : (settings.bitrateSourceMode || 'auto').toUpperCase()}
+                  </span>
+                </div>
+                <p style={{ margin: '0 0 14px', opacity: 0.72, fontSize: '0.82rem', lineHeight: 1.45 }}>
+                  Choose how bitrate &amp; RTT are detected for auto scene switching, low-bitrate overlay text, and chat commands. <strong>Auto</strong> seamlessly uses whichever feed (Belabox SRT or RIST) is live.
+                </p>
+
+                {/* Mode selector buttons */}
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px', marginBottom: '14px' }}>
+                  {([
+                    { value: 'auto', label: '⚡ Auto', desc: 'Whichever is live' },
+                    { value: 'belabox', label: '📡 Belabox (SRT)', desc: 'SRT stats only' },
+                    { value: 'rist', label: '🟣 RIST', desc: 'Local IP / Bridge / Server' },
+                  ] as Array<{ value: BitrateSourceMode; label: string; desc: string }>).map((opt) => {
+                    const active = (settings.bitrateSourceMode || 'auto') === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => saveSettingsUpdates({ bitrateSourceMode: opt.value })}
+                        style={{
+                          padding: '10px 10px',
+                          borderRadius: '9px',
+                          border: active ? '1px solid #a855f7' : '1px solid rgba(255,255,255,0.1)',
+                          background: active ? 'rgba(168, 85, 247, 0.2)' : 'rgba(255,255,255,0.03)',
+                          color: '#fff',
+                          cursor: 'pointer',
+                          textAlign: 'left',
+                        }}
+                      >
+                        <div style={{ fontSize: '0.85rem', fontWeight: 700 }}>{opt.label}</div>
+                        <div style={{ fontSize: '0.72rem', opacity: 0.65, marginTop: '2px' }}>{opt.desc}</div>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* RIST Stats URL + Quick Bridge Preset + Test Button */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                  <div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px', flexWrap: 'wrap', gap: '6px' }}>
+                      <label style={{ fontSize: '0.82rem', fontWeight: 600, color: '#d8b4fe' }}>
+                        RIST Stats URL (Local IP, Bridge, librist /metrics, or NOALBS)
+                      </label>
+                      <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            saveSettingsUpdates({ ristStatsUrl: DEFAULT_LOCAL_RIST_BRIDGE_URL });
+                            showToast('Set RIST Stats URL to Local Bridge (http://127.0.0.1:4849/stats)', 'info');
+                          }}
+                          style={{
+                            fontSize: '0.73rem',
+                            padding: '3px 8px',
+                            borderRadius: '6px',
+                            background: 'rgba(168, 85, 247, 0.16)',
+                            border: '1px solid rgba(168, 85, 247, 0.4)',
+                            color: '#d8b4fe',
+                            cursor: 'pointer',
+                            fontWeight: 600,
+                          }}
+                        >
+                          ⚡ Use Local Bridge (127.0.0.1:4849)
+                        </button>
+                        <button
+                          type="button"
+                          disabled={ristTestLoading}
+                          onClick={async () => {
+                            const urlToTest = (settings.ristStatsUrl || '').trim() || DEFAULT_LOCAL_RIST_BRIDGE_URL;
+                            setRistTestLoading(true);
+                            setRistTestResult(null);
+                            try {
+                              if (isLocalNetworkUrl(urlToTest)) {
+                                const stats = await fetchBitrateStats(urlToTest, settings.ristStreamName || '', { silent: true, timeoutMs: 3000 });
+                                if (stats) {
+                                  const rttTxt = stats.rttMs !== undefined ? ` · RTT ${stats.rttMs}ms` : '';
+                                  const linksTxt = stats.activeLinks ? ` · ${stats.activeLinks} link${stats.activeLinks === 1 ? '' : 's'}` : '';
+                                  setRistTestResult({
+                                    success: true,
+                                    message: stats.bitrateKbps > 0
+                                      ? `✅ Local RIST LIVE: ${stats.bitrateKbps.toLocaleString()} kbps${rttTxt}${linksTxt}`
+                                      : `✅ Connected to Local RIST endpoint (currently 0 kbps / standby — start streaming to test live kbps!)`,
+                                  });
+                                } else {
+                                  setRistTestResult({
+                                    success: false,
+                                    message: `❌ Could not reach ${urlToTest}. Make sure start-rist-bridge.bat (or your local RIST stats server) is running on this PC.`,
+                                  });
+                                }
+                              } else {
+                                const res = await fetch('/api/test-api-key', {
+                                  method: 'POST',
+                                  headers: { 'Content-Type': 'application/json' },
+                                  body: JSON.stringify({ provider: 'rist', value: urlToTest }),
+                                });
+                                const data = await res.json().catch(() => null);
+                                setRistTestResult({
+                                  success: Boolean(res.ok && data?.success),
+                                  message: data?.message || data?.error || `HTTP ${res.status}`,
+                                });
+                              }
+                            } catch (e: any) {
+                              setRistTestResult({ success: false, message: `❌ Test error: ${e?.message || 'Failed'}` });
+                            } finally {
+                              setRistTestLoading(false);
+                            }
+                          }}
+                          style={{
+                            fontSize: '0.73rem',
+                            padding: '3px 9px',
+                            borderRadius: '6px',
+                            background: 'rgba(56, 189, 248, 0.16)',
+                            border: '1px solid rgba(56, 189, 248, 0.4)',
+                            color: '#7dd3fc',
+                            cursor: ristTestLoading ? 'not-allowed' : 'pointer',
+                            fontWeight: 700,
+                          }}
+                        >
+                          {ristTestLoading ? '⏳ Testing...' : '🔍 Test RIST'}
+                        </button>
+                      </div>
+                    </div>
+                    <input
+                      type="text"
+                      value={settings.ristStatsUrl || ''}
+                      onChange={(e) => debouncedSaveSettingsUpdates({ ristStatsUrl: e.target.value })}
+                      placeholder="http://127.0.0.1:4849/stats  or  http://192.168.1.50:8080/stats"
+                      style={{ width: '100%', padding: '9px 12px', background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.12)', borderRadius: '8px', color: '#fff', fontSize: '0.86rem', fontFamily: 'monospace' }}
+                    />
+                    {ristTestResult && (
+                      <div style={{
+                        marginTop: '6px',
+                        padding: '7px 10px',
+                        borderRadius: '7px',
+                        fontSize: '0.78rem',
+                        background: ristTestResult.success ? 'rgba(34, 197, 94, 0.12)' : 'rgba(239, 68, 68, 0.12)',
+                        border: `1px solid ${ristTestResult.success ? 'rgba(34, 197, 94, 0.35)' : 'rgba(239, 68, 68, 0.35)'}`,
+                        color: ristTestResult.success ? '#86efac' : '#fca5a5',
+                      }}>
+                        {ristTestResult.message}
+                      </div>
+                    )}
+                  </div>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.78rem', opacity: 0.78, marginBottom: '4px' }}>
+                        RIST Stream / CNAME Filter (optional)
+                      </label>
+                      <input
+                        type="text"
+                        value={settings.ristStreamName || ''}
+                        onChange={(e) => debouncedSaveSettingsUpdates({ ristStreamName: e.target.value })}
+                        placeholder="Leave blank for first active feed"
+                        style={{ width: '100%', padding: '8px 10px', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.12)', borderRadius: '8px', color: '#fff', fontSize: '0.82rem' }}
+                      />
+                    </div>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.78rem', opacity: 0.78, marginBottom: '4px' }}>
+                        OBS RIST Source Name (optional, for !fix)
+                      </label>
+                      <input
+                        type="text"
+                        value={settings.ristObsSourceName || ''}
+                        onChange={(e) => debouncedSaveSettingsUpdates({ ristObsSourceName: e.target.value })}
+                        placeholder="Auto-detects rist:// Media Sources"
+                        style={{ width: '100%', padding: '8px 10px', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.12)', borderRadius: '8px', color: '#fff', fontSize: '0.82rem' }}
+                      />
+                    </div>
+                  </div>
+
+                  {/* NOALBS Multipath Bonding Mode Toggle */}
+                  <div style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: '12px',
+                    padding: '10px 12px',
+                    borderRadius: '8px',
+                    background: 'rgba(255,255,255,0.03)',
+                    border: '1px solid rgba(255,255,255,0.08)',
+                  }}>
+                    <div>
+                      <div style={{ fontSize: '0.82rem', fontWeight: 700, color: '#e9d5ff' }}>
+                        🔀 Multipath RIST (NOALBS Traffic-Weighted RTT)
+                      </div>
+                      <div style={{ fontSize: '0.74rem', opacity: 0.68, marginTop: '2px' }}>
+                        Uses flow payload bitrate, ignores dead peers, and weights peer RTT by traffic so a weak backup link won&apos;t false-trigger LOW/BRB.
+                      </div>
+                    </div>
+                    <PurpleToggle
+                      checked={settings.ristMultipath ?? true}
+                      onChange={(v) => saveSettingsUpdates({ ristMultipath: v })}
+                    />
+                  </div>
+
+                  {/* Low Bitrate Slate Message */}
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.78rem', opacity: 0.78, marginBottom: '4px' }}>
+                      Low Bitrate Slate Text (shown on <code>/low-bitrate?mode=overlay</code>)
+                    </label>
+                    <input
+                      type="text"
+                      value={settings.obsLowBitrateMessage ?? ''}
+                      onChange={(e) => debouncedSaveSettingsUpdates({ obsLowBitrateMessage: e.target.value })}
+                      placeholder="WEAK SIGNAL • PLEASE STAND BY"
+                      style={{ width: '100%', padding: '8px 10px', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.12)', borderRadius: '8px', color: '#fff', fontSize: '0.82rem' }}
+                    />
+                  </div>
+
+                  {/* Quick Local OBS RIST Setup Guide */}
+                  <div style={{
+                    background: 'rgba(168, 85, 247, 0.08)',
+                    border: '1px solid rgba(168, 85, 247, 0.25)',
+                    borderRadius: '8px',
+                    padding: '10px 12px',
+                    fontSize: '0.76rem',
+                    lineHeight: 1.5,
+                    color: 'rgba(255,255,255,0.82)',
+                  }}>
+                    <strong style={{ color: '#d8b4fe' }}>💡 Local OBS RIST Setup (NOALBS-Compatible):</strong> OBS Media Source doesn&apos;t report incoming RIST bitrate over WebSocket.
+                    Run <code>start-rist-bridge.bat</code> on your OBS PC (listens on UDP <code>:4050</code> → forwards to OBS <code>rist://@127.0.0.1:4052</code>) and click <strong>Use Local Bridge</strong> above — or paste any NOALBS-compatible RIST stats URL (e.g. <code>http://localhost:8681/stats</code>).
+                  </div>
+                </div>
+              </div>
               
               {/* CARD 1: Bitrate triggers */}
               <div style={{ background: '#0e121b', border: '1px solid rgba(255, 255, 255, 0.08)', borderRadius: '12px', padding: '22px' }}>
@@ -5834,7 +6149,7 @@ function LowBitrateContent() {
                   </div>
                 </div>
                 <p style={{ margin: '0 0 16px', opacity: 0.7, fontSize: '0.82rem' }}>
-                  Catch a struggling uplink before the bitrate drops. Only SRT servers report RTT.
+                  Catch a struggling uplink before the bitrate drops. Supported by both SRT (Belabox) and RIST feeds.
                 </p>
 
                 {/* Progress / Range Visual Bar */}
@@ -6300,14 +6615,14 @@ function LowBitrateContent() {
                   </div>
                 </div>
 
-                {/* 8. Belabox Bitrate Poll Interval */}
+                {/* 8. Stream Bitrate Poll Interval */}
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '14px 0', borderTop: '1px solid rgba(255,255,255,0.06)' }}>
                   <div style={{ paddingRight: '16px' }}>
                     <div style={{ fontSize: '0.92rem', fontWeight: 700, color: '#fff', marginBottom: '3px' }}>
-                      Belabox Bitrate Poll Interval
+                      Ingest Bitrate Poll Interval
                     </div>
                     <div style={{ fontSize: '0.82rem', color: 'rgba(255, 255, 255, 0.65)' }}>
-                      Polling interval for fetching SRT ingest bitrate stats from server.
+                      Polling interval for fetching Belabox SRT / RIST ingest bitrate stats.
                     </div>
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -6387,10 +6702,10 @@ function LowBitrateContent() {
                       </select>
                     </div>
 
-                    {/* Belabox Go-Live Check Timeout */}
+                    {/* Ingest Go-Live Check Timeout */}
                     <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
                       <span style={{ fontSize: '0.82rem', fontWeight: 600, color: '#38bdf8' }}>
-                        ⏱️ Belabox go-live check timeout:
+                        ⏱️ Stream go-live check timeout (Belabox / RIST):
                       </span>
                       <select
                         value={settings.obsStartingSceneCheckSeconds ?? 60}
@@ -6432,7 +6747,7 @@ function LowBitrateContent() {
                           cursor: 'pointer'
                         }}
                       >
-                        <option value={0} style={{ background: '#1e293b', color: '#fff' }}>0s (Switch to Live immediately when Belabox is live)</option>
+                        <option value={0} style={{ background: '#1e293b', color: '#fff' }}>0s (Switch to Live immediately when Belabox / RIST is live)</option>
                         <option value={60} style={{ background: '#1e293b', color: '#fff' }}>1 minute (Hold starting scene for at least 60s)</option>
                         <option value={120} style={{ background: '#1e293b', color: '#fff' }}>2 minutes</option>
                       </select>

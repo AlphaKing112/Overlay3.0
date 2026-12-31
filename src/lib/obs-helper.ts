@@ -614,7 +614,7 @@ export async function getObsMediaFeedLiveStatus(
       if (targetSourceName && name.toLowerCase() !== targetSourceName.toLowerCase()) continue;
 
       const kind: string = item.inputKind || '';
-      const isMediaCandidate = NOALBS_MEDIA_KINDS.includes(kind) || /(bela|belabox|srt|feed|stream|irl)/i.test(name);
+      const isMediaCandidate = NOALBS_MEDIA_KINDS.includes(kind) || /(bela|belabox|srt|rist|feed|stream|irl)/i.test(name);
       if (!isMediaCandidate) continue;
 
       const status = await getObsMediaInputStatus(obs, name);
@@ -792,12 +792,12 @@ export async function safeObsFixFeed(
         return { isStream: true, inputKind: kind, inputSettings };
       }
 
-      // Name heuristics: Belabox, Bela, SRT, Stream feed (strictly non-browser)
-      if (/bela|belabox/i.test(s) && kind !== 'browser_source') {
+      // Name heuristics: Belabox, Bela, RIST, SRT, Stream feed (strictly non-browser)
+      if (/bela|belabox|rist/i.test(s) && kind !== 'browser_source') {
         return { isStream: true, inputKind: kind || 'ffmpeg_source', inputSettings };
       }
 
-      if (/(srt|feed|stream|irl|camera|cam\b)/i.test(s) && !/(chat|alert|audio|mic|bot|sub|goal|music|spotify|webcam|scene|overlay|browser)/i.test(s) && kind !== 'browser_source') {
+      if (/(srt|rist|feed|stream|irl|camera|cam\b)/i.test(s) && !/(chat|alert|audio|mic|bot|sub|goal|music|spotify|webcam|scene|overlay|browser)/i.test(s) && kind !== 'browser_source') {
         return { isStream: true, inputKind: kind || 'ffmpeg_source', inputSettings };
       }
 
@@ -851,7 +851,7 @@ export async function safeObsFixFeed(
         const itemId = item.sceneItemId ?? item.itemId;
         if (!sourceName || item.inputKind === 'browser_source' || /(overlay|chat|alert|widget|browser)/i.test(sourceName)) continue;
 
-        if (/(bela|belabox|srt|feed)/i.test(sourceName) && !/(chat|alert|overlay|audio|mic|browser)/i.test(sourceName)) {
+        if (/(bela|belabox|srt|rist|feed)/i.test(sourceName) && !/(chat|alert|overlay|audio|mic|browser)/i.test(sourceName)) {
           candidateSources.push({
             item,
             sourceName,
