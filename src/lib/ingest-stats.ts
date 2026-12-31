@@ -9,6 +9,19 @@ import { fetchBitrateStats, isLocalNetworkUrl, type BitrateStatsData } from '@/u
 export type IngestProtocol = 'belabox' | 'rist';
 
 export const DEFAULT_LOCAL_RIST_BRIDGE_URL = 'http://127.0.0.1:4849/stats';
+export const CLOUD_RIST_PUSH_URL = '/api/rist-stats';
+
+export function isCloudRistPushUrl(raw?: string): boolean {
+  const trimmed = (raw || '').trim().toLowerCase();
+  if (!trimmed) return false;
+  if (trimmed === '/api/rist-stats' || trimmed.startsWith('/api/rist-stats?')) return true;
+  try {
+    const parsed = new URL(/^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`);
+    return parsed.pathname.replace(/\/$/, '') === '/api/rist-stats';
+  } catch {
+    return false;
+  }
+}
 
 export interface ActiveIngestStats {
   bitrateKbps: number;
@@ -36,6 +49,7 @@ export interface IngestConfigSummary {
 export function normalizeStatsUrl(raw?: string): string {
   const trimmed = (raw || '').trim();
   if (!trimmed) return '';
+  if (trimmed.startsWith('/')) return trimmed;
   if (/^https?:\/\//i.test(trimmed)) return trimmed;
   return `http://${trimmed}`;
 }
@@ -53,9 +67,9 @@ export function resolveBelaboxStatsUrl(settings: Partial<OverlaySettings>): stri
 export function resolveRistStatsUrl(settings: Partial<OverlaySettings>): string {
   const explicit = normalizeStatsUrl(settings.ristStatsUrl);
   if (explicit) return explicit;
-  // In explicit RIST mode, default to the companion Local RIST Stats Bridge on 127.0.0.1:4849
+  // In explicit RIST mode with no explicit URL, use Overlay 3.0 Cloud Push (/api/rist-stats, e.g. IRLStudio app)
   if (settings.bitrateSourceMode === 'rist') {
-    return DEFAULT_LOCAL_RIST_BRIDGE_URL;
+    return CLOUD_RIST_PUSH_URL;
   }
   return '';
 }
@@ -211,6 +225,15 @@ export async function fetchActiveIngestStats(
   };
 
   const pollRist = async (isSilent: boolean): Promise<ActiveIngestStats | null> => {
+    // Cloud Push mode (/api/rist-stats — e.g. IRLStudio Android app pushing directly to Overlay 3.0)
+    if (isCloudRistPushUrl(cfg.ristUrl)) {
+      if (allowCloudRistFallback && typeof window !== 'undefined') {
+        const cloudRist = await fetchCloudRistFallback();
+        if (cloudRist) return cloudRist;
+      }
+      return null;
+    }
+
     let localResult: ActiveIngestStats | null = null;
     if (cfg.ristUrl) {
       const isLocal = isLocalNetworkUrl(cfg.ristUrl);
@@ -294,12 +317,21 @@ export async function fetchActiveIngestStats(
   }
 
   if (cfg.hasBelabox) {
+    // If IRLStudio / RIST was most recently live, check cloud RIST FIRST to avoid Belabox 404 latency every tick
+    if (lastLiveProtocol === 'rist' && allowCloudRistFallback && typeof window !== 'undefined') {
+      const cloudRist = await fetchCloudRistFallback();
+      if (cloudRist && cloudRist.bitrateKbps > 0) {
+        lastLiveProtocol = 'rist';
+        return cloudRist;
+      }
+    }
+
     const bela = await pollBelabox(silent);
     if (bela && bela.bitrateKbps > 0) {
       lastLiveProtocol = 'belabox';
       return bela;
     }
-    // Even if ristStatsUrl isn't set yet, check cloud RIST telemetry if someone pushed to /api/rist-stats
+    // Even if ristStatsUrl isn't set yet, check cloud RIST telemetry if IRLStudio pushed to /api/rist-stats
     if (allowCloudRistFallback && typeof window !== 'undefined') {
       const cloudRist = await fetchCloudRistFallback();
       if (cloudRist && cloudRist.bitrateKbps > 0) {

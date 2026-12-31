@@ -22,8 +22,8 @@ export interface CloudRistTelemetry {
 }
 
 const RIST_KV_KEY = 'rist_telemetry';
-const RIST_STALE_MS = 18000; // 18s without an update means offline
-const RIST_KV_WRITE_THROTTLE_MS = 6000;
+const RIST_STALE_MS = 10000; // 10s without an update means offline (fast BRB switch on dead zone)
+const RIST_KV_WRITE_THROTTLE_MS = 2500;
 
 declare global {
   var __cachedRistTelemetry: CloudRistTelemetry | undefined;
@@ -102,6 +102,16 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     const body = await req.json().catch(() => null);
     if (!body || typeof body !== 'object') {
       return NextResponse.json({ success: false, error: 'Invalid JSON payload' }, { status: 400 });
+    }
+
+    // Dry-run connection test from IRLStudio app without mutating live telemetry
+    if (body.test === true) {
+      return NextResponse.json({
+        success: true,
+        test: true,
+        message: 'Connected to Overlay 3.0 RIST Telemetry!',
+        timestamp: Date.now(),
+      });
     }
 
     const now = Date.now();

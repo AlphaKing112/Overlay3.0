@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { authenticatedFetch } from '@/lib/client-auth';
 import { OverlaySettings, DEFAULT_OVERLAY_SETTINGS, type BitrateSourceMode, type UrlItem, type YoutubeTitleReplacementRule } from '@/types/settings';
 import { fetchBitrateStats, isLocalNetworkUrl } from '@/utils/api-utils';
-import { DEFAULT_LOCAL_RIST_BRIDGE_URL } from '@/lib/ingest-stats';
+import { DEFAULT_LOCAL_RIST_BRIDGE_URL, CLOUD_RIST_PUSH_URL, isCloudRistPushUrl } from '@/lib/ingest-stats';
 import { formatYoutubeTitleFromTwitch, sanitizeYoutubeTitle } from '@/lib/youtube-title-transform';
 import type { YoutubeLiveDetectorStatus, YoutubeStreamKeyItem } from '@/lib/youtube-oauth';
 import { API_KEYS } from '@/utils/overlay-constants';
@@ -27,6 +27,8 @@ export default function SettingsConfigPage() {
     Record<string, { loading?: boolean; success?: boolean; message?: string }>
   >({});
   const [isTestingAllKeys, setIsTestingAllKeys] = useState(false);
+  const [overlayPushKey, setOverlayPushKey] = useState('');
+  const [copiedIrlStudioUrl, setCopiedIrlStudioUrl] = useState(false);
   const [ytClientId, setYtClientId] = useState('');
   const [ytClientSecret, setYtClientSecret] = useState('');
   const [ytHasClientSecret, setYtHasClientSecret] = useState(false);
@@ -170,6 +172,12 @@ export default function SettingsConfigPage() {
           const data = await res.json();
           if (data.success) {
             setIsAuthenticated(true);
+            authenticatedFetch('/api/auth-check')
+              .then((r) => (r.ok ? r.json() : null))
+              .then((d) => {
+                if (d?.overlayKey) setOverlayPushKey(String(d.overlayKey));
+              })
+              .catch(() => {});
           } else {
             router.push('/login');
           }
@@ -799,9 +807,34 @@ export default function SettingsConfigPage() {
       [provider]: { loading: true },
     }));
     try {
-      // Local/LAN RIST URLs (127.0.0.1, localhost, 192.168.x.x, etc.) must be tested directly from the PC browser
+      // Cloud Push (/api/rist-stats) or Local/LAN RIST URLs are tested directly from this browser
       if (provider === 'rist') {
-        const rawUrl = (value || settings.ristStatsUrl || '').trim() || DEFAULT_LOCAL_RIST_BRIDGE_URL;
+        const rawUrl = (value || settings.ristStatsUrl || '').trim() || CLOUD_RIST_PUSH_URL;
+        if (isCloudRistPushUrl(rawUrl)) {
+          const res = await authenticatedFetch('/api/rist-stats');
+          const data = await res.json().catch(() => null);
+          if (res.ok && data) {
+            const isLive = Boolean(data.connected && !data.stale && data.bitrateKbps > 0);
+            const rttPart = typeof data.rttMs === 'number' ? `, RTT ${data.rttMs} ms` : '';
+            const linksPart = data.activeLinks ? `, ${data.activeLinks} link${data.activeLinks === 1 ? '' : 's'}` : '';
+            setKeyTestStates((prev) => ({
+              ...prev,
+              rist: {
+                loading: false,
+                success: true,
+                message: isLive
+                  ? `✅ IRLStudio RIST LIVE: ${Number(data.bitrateKbps).toLocaleString()} kbps${rttPart}${linksPart}`
+                  : '✅ Overlay 3.0 RIST Cloud Receiver ready! Paste the IRLStudio Push URL into IRLStudio and go live on RIST.',
+              },
+            }));
+          } else {
+            setKeyTestStates((prev) => ({
+              ...prev,
+              rist: { loading: false, success: false, message: `❌ Could not check /api/rist-stats (HTTP ${res.status})` },
+            }));
+          }
+          return;
+        }
         if (isLocalNetworkUrl(rawUrl)) {
           const stats = await fetchBitrateStats(rawUrl, settings.ristStreamName || '', { silent: true, timeoutMs: 3000 });
           if (stats) {
@@ -1431,6 +1464,49 @@ export default function SettingsConfigPage() {
                   <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
                     <button
                       type="button"
+                      onClick={() => handleSettingsChange({ ristStatsUrl: CLOUD_RIST_PUSH_URL })}
+                      style={{
+                        fontSize: '0.75em',
+                        padding: '2px 8px',
+                        borderRadius: '4px',
+                        background: 'rgba(34, 197, 94, 0.16)',
+                        border: '1px solid rgba(34, 197, 94, 0.45)',
+                        color: '#86efac',
+                        cursor: 'pointer',
+                        fontWeight: 700,
+                      }}
+                    >
+                      📱 Use IRLStudio App Push
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const origin = typeof window !== 'undefined' ? window.location.origin : 'https://overlay3-0-pi.vercel.app';
+                        const pushUrl = overlayPushKey
+                          ? `${origin}/api/rist-stats?key=${overlayPushKey}`
+                          : `${origin}/api/rist-stats`;
+                        if (typeof navigator !== 'undefined' && navigator.clipboard) {
+                          navigator.clipboard.writeText(pushUrl).then(() => {
+                            setCopiedIrlStudioUrl(true);
+                            setTimeout(() => setCopiedIrlStudioUrl(false), 2500);
+                          }).catch(() => {});
+                        }
+                      }}
+                      style={{
+                        fontSize: '0.75em',
+                        padding: '2px 8px',
+                        borderRadius: '4px',
+                        background: 'rgba(56, 189, 248, 0.16)',
+                        border: '1px solid rgba(56, 189, 248, 0.45)',
+                        color: '#7dd3fc',
+                        cursor: 'pointer',
+                        fontWeight: 700,
+                      }}
+                    >
+                      {copiedIrlStudioUrl ? '✅ Copied Push URL!' : '📋 Copy IRLStudio Push URL'}
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => handleSettingsChange({ ristStatsUrl: DEFAULT_LOCAL_RIST_BRIDGE_URL })}
                       style={{
                         fontSize: '0.75em',
@@ -1443,9 +1519,9 @@ export default function SettingsConfigPage() {
                         fontWeight: 700,
                       }}
                     >
-                      ⚡ Use Local Bridge (127.0.0.1:4849)
+                      ⚡ Local Bridge
                     </button>
-                    {renderKeyTestButton('rist', settings.ristStatsUrl || DEFAULT_LOCAL_RIST_BRIDGE_URL, false, '🔍 Test RIST')}
+                    {renderKeyTestButton('rist', settings.ristStatsUrl || CLOUD_RIST_PUSH_URL, false, '🔍 Test RIST')}
                   </div>
                 </div>
 
@@ -1549,7 +1625,7 @@ export default function SettingsConfigPage() {
                 </div>
 
                 <span style={{ fontSize: '0.75em', opacity: 0.72, lineHeight: 1.45, display: 'block' }}>
-                  Using RIST directly into OBS on a local IP? Run <code>start-rist-bridge.bat</code> on your OBS PC (relays UDP <code>:4050</code> → OBS <code>rist://@127.0.0.1:4052</code>) and use <code>http://127.0.0.1:4849/stats</code> — outputs official NOALBS v2 <code>receiver-stats</code> JSON with exact live kbps, RTT, quality %, and bonded link detection!
+                  <strong>Zero PC Scripts (IRLStudio App):</strong> Click <strong>📋 Copy IRLStudio Push URL</strong> above and paste it into <strong>IRLStudio → Stream Settings → Overlay 3.0 RIST Telemetry</strong>. Keep OBS at <code>rist://@0.0.0.0:4050?buffer=300</code> — bitrate, RTT, low-bitrate text, and OBS auto scene switching work automatically!
                 </span>
                 {renderKeyTestBanner('rist')}
               </div>

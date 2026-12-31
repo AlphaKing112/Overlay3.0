@@ -5940,19 +5940,14 @@ function OverlayPage() {
     };
   }, [currentBitrate, displayedBitrate, currentRtt, settings.bitrateDisplay, bitrateUpdateTimestamp, settings.lowBitrateThreshold, settings.criticalBitrateThreshold]);
 
-  // Periodic bitrate stats fetcher (supports Auto Belabox SRT + RIST, Belabox-only, or RIST-only)
+  // Periodic bitrate stats fetcher (supports Auto Belabox SRT + RIST, IRLStudio Cloud Push, Belabox-only, or RIST-only)
   useEffect(() => {
     const ingestCfg = getIngestConfigSummary(settings);
-
-    if (!ingestCfg.hasAnySource) {
-      console.warn('📡 Bitrate display is active but neither Belabox Publisher Key nor RIST Stats URL is configured in settings.');
-      return;
-    }
 
     console.log(
       `📡 Bitrate monitor started (mode=${ingestCfg.mode}` +
       `${ingestCfg.belaboxUrl ? `, belabox=configured` : ''}` +
-      `${ingestCfg.ristUrl ? `, rist=${ingestCfg.ristUrl}` : ''})`
+      `${ingestCfg.ristUrl ? `, rist=${ingestCfg.ristUrl}` : ', rist=cloud-push(/api/rist-stats)'})`
     );
 
     let isActive = true;
@@ -5962,8 +5957,8 @@ function OverlayPage() {
     const fetchStats = async (force = false) => {
       if (!isActive || isFetching) return;
       const now = Date.now();
-      // When ingest has been offline >= 3 consecutive checks, back off to 6s (local RIST) or 8s (remote)
-      const offlineBackoffMs = ingestCfg.hasRist && !ingestCfg.hasBelabox ? 5000 : 8000;
+      // When ingest has been offline >= 3 consecutive checks, back off to 5s (RIST/cloud) or 8s (remote Belabox)
+      const offlineBackoffMs = (!ingestCfg.hasBelabox || ingestCfg.hasRist) ? 5000 : 8000;
       if (!force && consecutiveBitrateFailuresRef.current >= 3 && now - lastFetchAt < offlineBackoffMs) {
         return;
       }

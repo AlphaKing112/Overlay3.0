@@ -9,6 +9,8 @@ import {
   getIngestConfigSummary,
   formatIngestLabel,
   DEFAULT_LOCAL_RIST_BRIDGE_URL,
+  CLOUD_RIST_PUSH_URL,
+  isCloudRistPushUrl,
   type IngestProtocol,
 } from '@/lib/ingest-stats';
 import {
@@ -234,6 +236,8 @@ function LowBitrateContent() {
   const [ingestActiveLinks, setIngestActiveLinks] = useState<number | null>(null);
   const [ristTestLoading, setRistTestLoading] = useState<boolean>(false);
   const [ristTestResult, setRistTestResult] = useState<{ success: boolean; message: string } | null>(null);
+  const [overlayPushKey, setOverlayPushKey] = useState<string>('');
+  const [copiedIrlStudioUrl, setCopiedIrlStudioUrl] = useState<boolean>(false);
   const [bitrateHistory, setBitrateHistory] = useState<number[]>([]);
   const [obsConnected, setObsConnected] = useState<boolean>(false);
   const [currentScene, setCurrentScene] = useState<string>('');
@@ -5813,6 +5817,62 @@ function LowBitrateContent() {
                         <button
                           type="button"
                           onClick={() => {
+                            saveSettingsUpdates({ ristStatsUrl: CLOUD_RIST_PUSH_URL });
+                            showToast('Set RIST source to IRLStudio App Cloud Push (/api/rist-stats)', 'info');
+                          }}
+                          style={{
+                            fontSize: '0.73rem',
+                            padding: '3px 8px',
+                            borderRadius: '6px',
+                            background: 'rgba(34, 197, 94, 0.16)',
+                            border: '1px solid rgba(34, 197, 94, 0.45)',
+                            color: '#86efac',
+                            cursor: 'pointer',
+                            fontWeight: 700,
+                          }}
+                        >
+                          📱 Use IRLStudio Push
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            let key = overlayPushKey;
+                            if (!key) {
+                              try {
+                                const r = await fetch('/api/auth-check');
+                                const d = r.ok ? await r.json().catch(() => null) : null;
+                                if (d?.overlayKey) {
+                                  key = String(d.overlayKey);
+                                  setOverlayPushKey(key);
+                                }
+                              } catch {}
+                            }
+                            const origin = typeof window !== 'undefined' ? window.location.origin : 'https://overlay3-0-pi.vercel.app';
+                            const pushUrl = key ? `${origin}/api/rist-stats?key=${key}` : `${origin}/api/rist-stats`;
+                            if (typeof navigator !== 'undefined' && navigator.clipboard) {
+                              navigator.clipboard.writeText(pushUrl).then(() => {
+                                setCopiedIrlStudioUrl(true);
+                                showToast('Copied IRLStudio Push URL to clipboard!', 'success');
+                                setTimeout(() => setCopiedIrlStudioUrl(false), 2500);
+                              }).catch(() => {});
+                            }
+                          }}
+                          style={{
+                            fontSize: '0.73rem',
+                            padding: '3px 8px',
+                            borderRadius: '6px',
+                            background: 'rgba(56, 189, 248, 0.16)',
+                            border: '1px solid rgba(56, 189, 248, 0.4)',
+                            color: '#7dd3fc',
+                            cursor: 'pointer',
+                            fontWeight: 700,
+                          }}
+                        >
+                          {copiedIrlStudioUrl ? '✅ Copied!' : '📋 Copy IRLStudio URL'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
                             saveSettingsUpdates({ ristStatsUrl: DEFAULT_LOCAL_RIST_BRIDGE_URL });
                             showToast('Set RIST Stats URL to Local Bridge (http://127.0.0.1:4849/stats)', 'info');
                           }}
@@ -5827,17 +5887,33 @@ function LowBitrateContent() {
                             fontWeight: 600,
                           }}
                         >
-                          ⚡ Use Local Bridge (127.0.0.1:4849)
+                          ⚡ Local Bridge
                         </button>
                         <button
                           type="button"
                           disabled={ristTestLoading}
                           onClick={async () => {
-                            const urlToTest = (settings.ristStatsUrl || '').trim() || DEFAULT_LOCAL_RIST_BRIDGE_URL;
+                            const urlToTest = (settings.ristStatsUrl || '').trim() || CLOUD_RIST_PUSH_URL;
                             setRistTestLoading(true);
                             setRistTestResult(null);
                             try {
-                              if (isLocalNetworkUrl(urlToTest)) {
+                              if (isCloudRistPushUrl(urlToTest)) {
+                                const res = await fetch('/api/rist-stats');
+                                const data = await res.json().catch(() => null);
+                                if (res.ok && data) {
+                                  const isLive = Boolean(data.connected && !data.stale && data.bitrateKbps > 0);
+                                  const rttTxt = typeof data.rttMs === 'number' ? ` · RTT ${data.rttMs}ms` : '';
+                                  const linksTxt = data.activeLinks ? ` · ${data.activeLinks} link${data.activeLinks === 1 ? '' : 's'}` : '';
+                                  setRistTestResult({
+                                    success: true,
+                                    message: isLive
+                                      ? `✅ IRLStudio RIST LIVE: ${Number(data.bitrateKbps).toLocaleString()} kbps${rttTxt}${linksTxt}`
+                                      : '✅ Cloud RIST receiver ready! Paste the IRLStudio Push URL into IRLStudio and go live on RIST.',
+                                  });
+                                } else {
+                                  setRistTestResult({ success: false, message: `❌ Could not reach /api/rist-stats (HTTP ${res.status})` });
+                                }
+                              } else if (isLocalNetworkUrl(urlToTest)) {
                                 const stats = await fetchBitrateStats(urlToTest, settings.ristStreamName || '', { silent: true, timeoutMs: 3000 });
                                 if (stats) {
                                   const rttTxt = stats.rttMs !== undefined ? ` · RTT ${stats.rttMs}ms` : '';
@@ -5985,8 +6061,7 @@ function LowBitrateContent() {
                     lineHeight: 1.5,
                     color: 'rgba(255,255,255,0.82)',
                   }}>
-                    <strong style={{ color: '#d8b4fe' }}>💡 Local OBS RIST Setup (NOALBS-Compatible):</strong> OBS Media Source doesn&apos;t report incoming RIST bitrate over WebSocket.
-                    Run <code>start-rist-bridge.bat</code> on your OBS PC (listens on UDP <code>:4050</code> → forwards to OBS <code>rist://@127.0.0.1:4052</code>) and click <strong>Use Local Bridge</strong> above — or paste any NOALBS-compatible RIST stats URL (e.g. <code>http://localhost:8681/stats</code>).
+                    <strong style={{ color: '#86efac' }}>📱 IRLStudio App Setup (Zero PC Bridge):</strong> Click <strong>📋 Copy IRLStudio URL</strong> above and paste it into <strong>IRLStudio → Stream Settings → Overlay 3.0 RIST Telemetry</strong>. Keep your OBS Media Source at <code>rist://@0.0.0.0:4050?buffer=300</code> — no extra PC apps needed! (Or paste any NOALBS-compatible RIST stats URL like <code>http://localhost:8681/stats</code>.)
                   </div>
                 </div>
               </div>
