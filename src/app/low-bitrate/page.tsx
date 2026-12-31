@@ -5847,12 +5847,10 @@ function LowBitrateContent() {
                                 }
                               } catch {}
                             }
-                            const origin = typeof window !== 'undefined' ? window.location.origin : 'https://overlay3-0-pi.vercel.app';
-                            const pushUrl = key ? `${origin}/api/rist-stats?key=${key}` : `${origin}/api/rist-stats`;
-                            if (typeof navigator !== 'undefined' && navigator.clipboard) {
-                              navigator.clipboard.writeText(pushUrl).then(() => {
+                            if (key && typeof navigator !== 'undefined' && navigator.clipboard) {
+                              navigator.clipboard.writeText(key).then(() => {
                                 setCopiedIrlStudioUrl(true);
-                                showToast('Copied IRLStudio Push URL to clipboard!', 'success');
+                                showToast('Copied Overlay Key to clipboard!', 'success');
                                 setTimeout(() => setCopiedIrlStudioUrl(false), 2500);
                               }).catch(() => {});
                             }
@@ -5868,7 +5866,7 @@ function LowBitrateContent() {
                             fontWeight: 700,
                           }}
                         >
-                          {copiedIrlStudioUrl ? '✅ Copied!' : '📋 Copy IRLStudio URL'}
+                          {copiedIrlStudioUrl ? '✅ Copied Key!' : '🔑 Copy Overlay Key'}
                         </button>
                         <button
                           type="button"
@@ -6061,7 +6059,7 @@ function LowBitrateContent() {
                     lineHeight: 1.5,
                     color: 'rgba(255,255,255,0.82)',
                   }}>
-                    <strong style={{ color: '#86efac' }}>📱 IRLStudio App Setup (Zero PC Bridge):</strong> Click <strong>📋 Copy IRLStudio URL</strong> above and paste it into <strong>IRLStudio → Stream Settings → Overlay 3.0 RIST Telemetry</strong>. Keep your OBS Media Source at <code>rist://@0.0.0.0:4050?buffer=300</code> — no extra PC apps needed! (Or paste any NOALBS-compatible RIST stats URL like <code>http://localhost:8681/stats</code>.)
+                    <strong style={{ color: '#86efac' }}>📱 IRLStudio App Setup (Zero PC Bridge):</strong> Click <strong>🔑 Copy Overlay Key</strong> above and paste it into <strong>IRLStudio → Stream Settings → Overlay 3.0 RIST Telemetry</strong>. Keep your OBS Media Source at <code>rist://@0.0.0.0:4050?buffer=300</code> — no extra PC apps needed! (Or paste any NOALBS-compatible RIST stats URL like <code>http://localhost:8681/stats</code>.)
                   </div>
                 </div>
               </div>

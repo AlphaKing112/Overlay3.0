@@ -1480,13 +1480,20 @@ export default function SettingsConfigPage() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => {
-                        const origin = typeof window !== 'undefined' ? window.location.origin : 'https://overlay3-0-pi.vercel.app';
-                        const pushUrl = overlayPushKey
-                          ? `${origin}/api/rist-stats?key=${overlayPushKey}`
-                          : `${origin}/api/rist-stats`;
-                        if (typeof navigator !== 'undefined' && navigator.clipboard) {
-                          navigator.clipboard.writeText(pushUrl).then(() => {
+                      onClick={async () => {
+                        let key = overlayPushKey;
+                        if (!key) {
+                          try {
+                            const r = await authenticatedFetch('/api/auth-check');
+                            const d = r.ok ? await r.json().catch(() => null) : null;
+                            if (d?.overlayKey) {
+                              key = String(d.overlayKey);
+                              setOverlayPushKey(key);
+                            }
+                          } catch {}
+                        }
+                        if (key && typeof navigator !== 'undefined' && navigator.clipboard) {
+                          navigator.clipboard.writeText(key).then(() => {
                             setCopiedIrlStudioUrl(true);
                             setTimeout(() => setCopiedIrlStudioUrl(false), 2500);
                           }).catch(() => {});
@@ -1503,7 +1510,7 @@ export default function SettingsConfigPage() {
                         fontWeight: 700,
                       }}
                     >
-                      {copiedIrlStudioUrl ? '✅ Copied Push URL!' : '📋 Copy IRLStudio Push URL'}
+                      {copiedIrlStudioUrl ? '✅ Copied Key!' : '🔑 Copy Overlay Key'}
                     </button>
                     <button
                       type="button"
@@ -1625,7 +1632,7 @@ export default function SettingsConfigPage() {
                 </div>
 
                 <span style={{ fontSize: '0.75em', opacity: 0.72, lineHeight: 1.45, display: 'block' }}>
-                  <strong>Zero PC Scripts (IRLStudio App):</strong> Click <strong>📋 Copy IRLStudio Push URL</strong> above and paste it into <strong>IRLStudio → Stream Settings → Overlay 3.0 RIST Telemetry</strong>. Keep OBS at <code>rist://@0.0.0.0:4050?buffer=300</code> — bitrate, RTT, low-bitrate text, and OBS auto scene switching work automatically!
+                  <strong>Zero PC Scripts (IRLStudio App):</strong> Click <strong>🔑 Copy Overlay Key</strong> above and paste it into <strong>IRLStudio → Stream Settings → Overlay 3.0 RIST Telemetry</strong>. Keep OBS at <code>rist://@0.0.0.0:4050?buffer=300</code> — bitrate, RTT, low-bitrate text, and OBS auto scene switching work automatically!
                 </span>
                 {renderKeyTestBanner('rist')}
               </div>
