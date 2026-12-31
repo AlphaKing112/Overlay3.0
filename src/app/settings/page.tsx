@@ -21,6 +21,14 @@ export default function SettingsConfigPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [toast, setToast] = useState<{ type: 'saving' | 'saved' | 'error'; message: string } | null>(null);
+
+  // Auto-dismiss saved/error toast notifications so they can never get stuck
+  useEffect(() => {
+    if (!toast || toast.type === 'saving') return;
+    const timeoutMs = toast.type === 'error' ? 5000 : 3000;
+    const timer = setTimeout(() => setToast(null), timeoutMs);
+    return () => clearTimeout(timer);
+  }, [toast]);
   const [syncStatus, setSyncStatus] = useState<'connected' | 'disconnected' | 'syncing'>('disconnected');
   const [isCheckingSeToken, setIsCheckingSeToken] = useState(false);
   const [seTokenStatus, setSeTokenStatus] = useState<{ success?: boolean; message?: string } | null>(null);
@@ -1142,7 +1150,12 @@ export default function SettingsConfigPage() {
 
       {/* Toast Notification */}
       {toast && (
-        <div className={`toast toast-${toast.type}`}>
+        <div
+          className={`toast toast-${toast.type}`}
+          onClick={() => setToast(null)}
+          style={{ cursor: 'pointer' }}
+          title="Click to dismiss"
+        >
           <div className="toast-content">
             <span className="toast-icon">
               {toast.type === 'saving' && '⏳'}
